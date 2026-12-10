@@ -1,0 +1,104 @@
+import pytest
+from pydantic import ValidationError
+
+from lawyer_bot.config import Settings
+
+SETTING_VARS = [
+    "LLM_PROVIDER",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_MODEL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_API_KEY",
+    "DATABASE_URL",
+]
+FAKE_KEY = "sk-test-not-a-real-key-123"
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for name in SETTING_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
+def make_settings() -> Settings:
+    # _env_file=None so a developer's local .env cannot change the results.
+    return Settings(_env_file=None)
+
+
+def test_defaults():
+    settings = make_settings()
+    assert settings.llm_provider == "ollama"
+    assert settings.ollama_base_url == "http://localhost:11434"
+    assert settings.ollama_model
+    assert settings.anthropic_model == "claude-haiku-5-5"
+    assert settings.anthropic_api_key is None
+    assert settings.database_url.startswith("postgresql://")
+    assert "@127.0.0.1:5432/" in settings.database_url  # the Compose db on loopback
+
+
+def test_default_answering_model_is_ollama():
+    settings = make_settings()
+    assert settings.answering_model == ("ollama", settings.ollama_model)
+
+
+def test_ollama_model_comes_from_env(monkeypatch):
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5:7b")
+    assert make_settings().answering_model == ("ollama", "qwen2.5:7b")
+
+
+def test_anthropic_answering_model_from_env(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    settings = make_settings()
+    assert settings.answering_model == ("anthropic", "claude-haiku-5-5")
+    assert settings.anthropic_api_key.get_secret_value() == FAKE_KEY
+
+
+def test_settings_read_dotenv_file(tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"LLM_PROVIDER=anthropic\nANTHROPIC_API_KEY={FAKE_KEY}\n")
+    settings = Settings(_env_file=env_file)
+    assert settings.answering_model == ("anthropic", "claude-haiku-5-5")
+
+
+@pytest.mark.parametrize("key", [None, "", "   "])
+def test_anthropic_without_key_fails(monkeypatch, key):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    if key is not None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", key)
+    with pytest.raises(ValidationError, match="ANTHROPIC_API_KEY"):
+        make_settings()
+
+
+def test_unknown_provider_fails(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    with pytest.raises(ValidationError) as exc_info:
+        make_settings()
+    assert "llm_provider" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("provider", ["ollama", "anthropic"])
+def test_key_never_in_repr_or_str(monkeypatch, provider):
+    monkeypatch.setenv("LLM_PROVIDER", provider)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    settings = make_settings()
+    assert FAKE_KEY not in repr(settings)
+    assert FAKE_KEY not in str(settings)
+
+
+def test_database_password_not_in_repr_or_str(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:hunter2-secret@db.example:6543/x")
+    settings = make_settings()
+    assert "hunter2-secret" not in repr(settings)
+    assert "hunter2-secret" not in str(settings)
+
+
+def test_validation_error_does_not_echo_inputs(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:hunter2-secret@db.example:6543/x")
+    with pytest.raises(ValidationError) as exc_info:
+        make_settings()
+    message = str(exc_info.value)
+    assert FAKE_KEY not in message
+    assert "hunter2-secret" not in message
