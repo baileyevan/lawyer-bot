@@ -53,7 +53,7 @@ UNCOVERED_TEXT = (
     "none that answer this."
 )
 ERROR_TEXTS: dict[str, str] = {
-    "llm": "The answering model is not reachable right now.",
+    "llm": "The answering model is not reachable right now. Please try again in a few minutes.",
     "search": "The search failed.",
     "query": "That message can't be searched (too long or contains unsupported characters).",
     "embedding": "The search model is not set up.",

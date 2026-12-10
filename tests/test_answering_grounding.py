@@ -319,3 +319,55 @@ def test_more_number_forms(text, source, ok):
 )
 def test_quantity_parsing(text, expected):
     assert grounding.quantities(text) == expected
+
+
+# --- Milestone 7 AC34, AC35: rates, tenancy kinds and "double-check" ---
+
+WAGE = "O.C.G.A. § 34-4-3"
+WAGE_TEXT = (
+    "Every employer shall pay to each of his employees wages at a rate of not less than $5.15 "
+    "per hour for employment in this state."
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("$5.15 an hour", {("money", "5.15")}),
+        ("$ 7.25 an hour", {("money", "7.25")}),
+        ("5 dollars a day", {("money", "5")}),
+        ("paid per a day", set()),
+        ("a year-to-year tenancy", set()),
+        ("a month-to-month lease", set()),
+        ("a month‐to‐month lease", set()),
+        ("a week-to-week rental", set()),
+        ("month-to-month", set()),
+        ("within a year", {("duration", "1", "", "year")}),
+        ("an hour later", {("duration", "1", "", "hour")}),
+        ("double-check the lease", set()),
+        ("double–check the lease", set()),
+        ("double the deposit", {("times", "2")}),
+        ("twice the rent", {("times", "2")}),
+    ],
+)
+def test_rates_tenancy_kinds_and_double_check(text, expected):
+    assert grounding.quantities(text) == expected
+
+
+def test_minimum_wage_point_is_kept():
+    results = [result(1, WAGE, text=WAGE_TEXT, title="Minimum wage")]
+    reply = direct_reply(point("The minimum wage is $5.15 an hour.", "S1"))
+    answerer, _, _ = make_answerer(reply, results=results)
+    answer = answerer.answer("What is the minimum wage in Georgia?", GA)
+    assert not answer.declined
+    assert "The minimum wage is $5.15 an hour." in answer.text
+
+
+def test_double_check_point_is_not_read_as_a_multiplier():
+    text = "The tenant should double-check that the landlord returns the security deposit."
+    assert grounding.quantities_supported(text, [RETURN_TEXT])
+
+
+def test_a_year_to_year_tenancy_point_needs_no_one_year_source():
+    text = "A landlord must return the security deposit at the end of a year-to-year tenancy."
+    assert grounding.quantities_supported(text, [RETURN_TEXT])

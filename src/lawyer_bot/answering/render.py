@@ -85,6 +85,7 @@ def cited_authorities(
                     source_url=result.source_url,
                     as_of_date=result.as_of_date,
                     kind=result.kind,
+                    case_name=result.case_name,
                 )
             )
     return tuple(cited)
