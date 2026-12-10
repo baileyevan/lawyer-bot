@@ -18,7 +18,8 @@ GA_CITATION_RE = re.compile(
 GA_NUMBER_RE = re.compile(rf"(?<![\w.-]){GA_NUMBER}(?![\w-])")
 
 
-def _ga_canonical(number: str) -> str:
+def ga_canonical(number: str) -> str:
+    """The Corpus citation for a Georgia section number (`044-7-34` -> `O.C.G.A. § 44-7-34`)."""
     title, rest = number.split("-", 1)
     return f"O.C.G.A. § {int(title)}-{rest.upper()}"
 
@@ -29,8 +30,22 @@ def find_ga(text: str) -> set[str]:
     found: set[str] = set()
     for match in GA_CITATION_RE.finditer(text):
         for number in GA_NUMBER_RE.findall(match.group("numbers")):
-            found.add(_ga_canonical(number))
+            found.add(ga_canonical(number))
     return found
+
+
+def find_ga_in_query(text: str) -> list[str]:
+    """Canonical O.C.G.A. citations typed in a search query, in the order they appear,
+    without repeats. Unlike `find_ga`, a bare section number (`44-7-34`, `§ 44-7-34(a)`)
+    counts too, because a person searching often leaves out the code's name. A number
+    that is not in the Corpus (a date such as `2020-01-15`) simply matches nothing later.
+    """
+    found: dict[str, None] = {}
+    # Every number of a full citation is also a bare number, so one pass over all bare
+    # numbers finds both kinds in text order.
+    for match in GA_NUMBER_RE.finditer(text):
+        found.setdefault(ga_canonical(match.group()), None)
+    return list(found)
 
 
 FINDERS: dict[str, Callable[[str], set[str]]] = {"GA": find_ga}

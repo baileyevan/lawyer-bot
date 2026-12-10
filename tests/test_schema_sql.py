@@ -113,3 +113,30 @@ def test_cluster_id_index_and_view(sql):
     )
     assert "CREATE OR REPLACE VIEW retrievable_piece AS" in sql
     assert "WHERE NOT a.overruled;" in sql
+
+
+# --- Milestone 4, AC13: retrieval indexes ---
+
+
+def test_retrieval_indexes(sql):
+    assert (
+        "CREATE INDEX IF NOT EXISTS piece_text_fts_idx ON piece "
+        "USING gin (to_tsvector('english', text));" in sql
+    )
+    assert (
+        "CREATE INDEX IF NOT EXISTS piece_embedding_hnsw_idx ON piece "
+        "USING hnsw (embedding vector_cosine_ops);" in sql
+    )
+    assert "CREATE INDEX IF NOT EXISTS authority_citation_idx ON authority (citation);" in sql
+
+
+def test_retrieval_adds_no_column(sql):
+    block = sql[sql.index("Milestone 4") :]
+    assert "ALTER TABLE" not in block and "tsvector GENERATED" not in block
+
+
+def test_keyword_query_uses_the_index_expression():
+    from lawyer_bot.retrieval.store import KEYWORD_SQL, TSVECTOR
+
+    assert TSVECTOR == "to_tsvector('english', rp.text)"
+    assert f"{TSVECTOR} @@ q.tsq" in KEYWORD_SQL
