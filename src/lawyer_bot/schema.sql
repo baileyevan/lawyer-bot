@@ -56,3 +56,36 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Milestone 3: overruled marking of Opinions (brief R12).
+-- overruled_evidence lists the later Opinions in the Corpus that say this one was
+-- overruled (citation, case name, cluster id, form, scope, sentence).
+ALTER TABLE authority ADD COLUMN IF NOT EXISTS overruled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE authority ADD COLUMN IF NOT EXISTS overruled_evidence JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+-- Only Opinions can be overruled.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conrelid = to_regclass('authority')
+          AND conname = 'authority_overruled_opinion_only'
+    ) THEN
+        ALTER TABLE authority
+            ADD CONSTRAINT authority_overruled_opinion_only CHECK (kind = 'opinion' OR NOT overruled);
+    END IF;
+END
+$$;
+
+-- One Authority per CourtListener cluster.
+CREATE UNIQUE INDEX IF NOT EXISTS authority_opinion_cluster_id_key
+    ON authority ((metadata->>'cluster_id'))
+    WHERE kind = 'opinion';
+
+-- The pieces retrieval may search (Milestone 4): those of Authorities not overruled.
+CREATE OR REPLACE VIEW retrievable_piece AS
+SELECT p.id, p.authority_id, p.position, p.text, p.embedding, p.metadata
+FROM piece p
+JOIN authority a ON a.id = p.authority_id
+WHERE NOT a.overruled;

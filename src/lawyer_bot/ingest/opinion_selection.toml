@@ -1,0 +1,293 @@
+# Opinion selection for the Corpus (docs/BRIEF.md R10, docs/adr/0002).
+#
+# An Opinion from a court listed here enters the Corpus only if
+#   (a) it cites a Statute already in the Corpus (the per_statute_limit most-cited
+#       citing Opinions per Statute), or
+#   (b) it is among the per_keyword_limit most-cited Opinions of a Covered State's
+#       courts that mention a [[keyword]] phrase at least min_mentions times.
+# "Most-cited" is CourtListener's citation_count; ties go to the newer Opinion.
+#
+# Courts: CourtListener court ids. jurisdiction is "GA", "CA", "TX" (state courts) or
+# "federal" (circuits, which also name the Covered States they cover). level is
+# state_supreme, state_appellate or federal_appellate.
+# Practice Areas: personal_injury, landlord_tenant, debt_consumer, employment.
+# Keyword states default to all three Covered States.
+#
+# Review this file when the Practice Areas or Covered States change. Raise the limits
+# for a larger Corpus (more Opinions to embed).
+
+# Criminal law is out of scope. Case names matching these patterns are skipped
+# (Python regular expressions; `(?i)` makes them ignore case, since some sources write
+# case names in capitals or lower case).
+criminal_case_name_patterns = [
+    '(?i)^(The )?State v\.',
+    '(?i)v\. (The )?State( of \w+)?$',
+    '(?i)^People v\.',
+    '(?i)^United States v\.',
+]
+
+[limits]
+per_statute_limit = 20
+per_keyword_limit = 25
+min_mentions = 2
+max_piece_chars = 3000
+min_text_chars = 500
+
+# --- Georgia ---
+
+[[court]]
+id = "ga"
+jurisdiction = "GA"
+level = "state_supreme"
+
+[[court]]
+id = "gactapp"
+jurisdiction = "GA"
+level = "state_appellate"
+
+[[court]]
+id = "ca11"
+jurisdiction = "federal"
+covered_states = ["GA"]
+level = "federal_appellate"
+
+# --- California ---
+
+[[court]]
+id = "cal"
+jurisdiction = "CA"
+level = "state_supreme"
+
+[[court]]
+id = "calctapp"
+jurisdiction = "CA"
+level = "state_appellate"
+
+[[court]]
+id = "ca9"
+jurisdiction = "federal"
+covered_states = ["CA"]
+level = "federal_appellate"
+
+# --- Texas (civil courts only; the Court of Criminal Appeals is left out) ---
+
+[[court]]
+id = "tex"
+jurisdiction = "TX"
+level = "state_supreme"
+
+[[court]]
+id = "texapp"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp1"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp2"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp3"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp4"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp5"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp6"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp7"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp8"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp9"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp10"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp11"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp12"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp13"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp14"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "txctapp15"
+jurisdiction = "TX"
+level = "state_appellate"
+
+[[court]]
+id = "ca5"
+jurisdiction = "federal"
+covered_states = ["TX"]
+level = "federal_appellate"
+
+# --- Keywords: car accidents / personal injury ---
+
+[[keyword]]
+phrase = "negligence"
+practice_area = "personal_injury"
+
+[[keyword]]
+phrase = "comparative negligence"
+practice_area = "personal_injury"
+
+[[keyword]]
+phrase = "comparative fault"
+practice_area = "personal_injury"
+
+[[keyword]]
+phrase = "proximate cause"
+practice_area = "personal_injury"
+
+[[keyword]]
+phrase = "wrongful death"
+practice_area = "personal_injury"
+
+[[keyword]]
+phrase = "premises liability"
+practice_area = "personal_injury"
+
+# --- Keywords: landlord-tenant ---
+
+[[keyword]]
+phrase = "security deposit"
+practice_area = "landlord_tenant"
+
+[[keyword]]
+phrase = "dispossessory"
+practice_area = "landlord_tenant"
+states = ["GA"]
+
+[[keyword]]
+phrase = "unlawful detainer"
+practice_area = "landlord_tenant"
+states = ["CA"]
+
+[[keyword]]
+phrase = "forcible detainer"
+practice_area = "landlord_tenant"
+states = ["TX"]
+
+[[keyword]]
+phrase = "warranty of habitability"
+practice_area = "landlord_tenant"
+
+[[keyword]]
+phrase = "eviction"
+practice_area = "landlord_tenant"
+
+# --- Keywords: debt and consumer ---
+
+[[keyword]]
+phrase = "Fair Debt Collection Practices Act"
+practice_area = "debt_consumer"
+
+[[keyword]]
+phrase = "debt collector"
+practice_area = "debt_consumer"
+
+[[keyword]]
+phrase = "repossession"
+practice_area = "debt_consumer"
+
+[[keyword]]
+phrase = "deficiency judgment"
+practice_area = "debt_consumer"
+
+[[keyword]]
+phrase = "Fair Business Practices Act"
+practice_area = "debt_consumer"
+states = ["GA"]
+
+[[keyword]]
+phrase = "Deceptive Trade Practices"
+practice_area = "debt_consumer"
+states = ["TX"]
+
+[[keyword]]
+phrase = "Consumers Legal Remedies Act"
+practice_area = "debt_consumer"
+states = ["CA"]
+
+[[keyword]]
+phrase = "Fair Credit Reporting Act"
+practice_area = "debt_consumer"
+
+# --- Keywords: employment ---
+
+[[keyword]]
+phrase = "wrongful termination"
+practice_area = "employment"
+
+[[keyword]]
+phrase = "wrongful discharge"
+practice_area = "employment"
+
+[[keyword]]
+phrase = "at-will employment"
+practice_area = "employment"
+
+[[keyword]]
+phrase = "Fair Labor Standards Act"
+practice_area = "employment"
+
+[[keyword]]
+phrase = "overtime"
+practice_area = "employment"
+
+[[keyword]]
+phrase = "Title VII"
+practice_area = "employment"
+
+[[keyword]]
+phrase = "hostile work environment"
+practice_area = "employment"
+
+[[keyword]]
+phrase = "Americans with Disabilities Act"
+practice_area = "employment"
+
+[[keyword]]
+phrase = "Age Discrimination in Employment Act"
+practice_area = "employment"

@@ -2,7 +2,6 @@
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -25,6 +24,9 @@ from lawyer_bot.ingest.http import PoliteClient
 from lawyer_bot.ingest.load import StatuteSnapshot, load_snapshot
 from lawyer_bot.ingest.models import StatuteSection
 from lawyer_bot.ingest.scope import Scope, load_scope
+from lawyer_bot.ingest.summary import Summary
+
+__all__ = ["Summary", "build", "download", "load", "read_snapshot"]
 
 JURISDICTION = "GA"
 SECTIONS_NAME = "sections.jsonl"
@@ -38,17 +40,6 @@ def raw_root(settings: Settings) -> Path:
 
 def processed_root(settings: Settings) -> Path:
     return settings.data_dir / "processed" / "ga"
-
-
-@dataclass
-class Summary:
-    """Counts printed at the end of a command, one per line."""
-
-    lines: list[tuple[str, object]] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-
-    def add(self, label: str, value: object) -> None:
-        self.lines.append((label, value))
 
 
 def download(

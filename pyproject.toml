@@ -52,6 +52,6 @@ testpaths = ["tests"]
 addopts = "-ra -m 'not network and not embed_model'"
 markers = [
     "db: needs the Postgres database at DATABASE_URL (skipped when unreachable)",
-    "network: downloads from archive.org (deselected by default; run with -m network)",
+    "network: reads the real archive.org metadata or CourtListener bucket listing (deselected by default; run with -m network)",
     "embed_model: loads the real embedding model (deselected by default; needs the embed extra)",
 ]
