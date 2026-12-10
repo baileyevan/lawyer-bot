@@ -153,9 +153,10 @@ def test_deleting_authority_deletes_pieces(schema_conn):
 @pytest.mark.db
 def test_embedding_round_trip(schema_conn):
     authority_id = insert_authority(schema_conn)
+    vector = "[" + ",".join(["0.5", "1", "-2"] + ["0"] * 1021) + "]"
     schema_conn.execute(
         "INSERT INTO piece (authority_id, position, text, embedding) VALUES (%s, 0, 'a', %s)",
-        [authority_id, "[0.5,1,-2]"],
+        [authority_id, vector],
     )
     schema_conn.execute(
         "INSERT INTO piece (authority_id, position, text) VALUES (%s, 1, 'no embedding yet')",
@@ -165,7 +166,7 @@ def test_embedding_round_trip(schema_conn):
         "SELECT embedding::text FROM piece WHERE authority_id = %s ORDER BY position",
         [authority_id],
     ).fetchall()
-    assert rows == [("[0.5,1,-2]",), (None,)]
+    assert rows == [(vector,), (None,)]
 
 
 # --- AC7: python -m lawyer_bot.db init ---

@@ -10,6 +10,10 @@ SETTING_VARS = [
     "ANTHROPIC_MODEL",
     "ANTHROPIC_API_KEY",
     "DATABASE_URL",
+    "DATA_DIR",
+    "EMBEDDING_MODEL",
+    "EMBEDDING_DEVICE",
+    "EMBEDDING_BATCH_SIZE",
 ]
 FAKE_KEY = "sk-test-not-a-real-key-123"
 
@@ -102,3 +106,32 @@ def test_validation_error_does_not_echo_inputs(monkeypatch):
     message = str(exc_info.value)
     assert FAKE_KEY not in message
     assert "hunter2-secret" not in message
+
+
+def test_ingestion_defaults():
+    settings = make_settings()
+    assert str(settings.data_dir) == "data"
+    assert settings.embedding_model == "BAAI/bge-m3"
+    assert settings.embedding_device == "auto"
+    assert settings.embedding_batch_size == 8
+
+
+def test_ingestion_settings_from_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("EMBEDDING_MODEL", "Qwen/Qwen3-Embedding-0.6B")
+    monkeypatch.setenv("EMBEDDING_DEVICE", "cpu")
+    monkeypatch.setenv("EMBEDDING_BATCH_SIZE", "2")
+    settings = make_settings()
+    assert settings.data_dir == tmp_path
+    assert settings.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
+    assert settings.embedding_device == "cpu"
+    assert settings.embedding_batch_size == 2
+
+
+@pytest.mark.parametrize(
+    ("var", "value"), [("EMBEDDING_DEVICE", "tpu"), ("EMBEDDING_BATCH_SIZE", "0")]
+)
+def test_invalid_ingestion_settings(monkeypatch, var, value):
+    monkeypatch.setenv(var, value)
+    with pytest.raises(ValidationError):
+        make_settings()

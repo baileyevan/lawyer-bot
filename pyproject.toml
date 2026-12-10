@@ -5,8 +5,16 @@ description = "RAG chatbot that gives Legal Information on everyday U.S. law, wi
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "httpx>=0.27",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.6",
+]
+
+[project.optional-dependencies]
+# Local embedding model on the GPU (brief R17). Several GB; install with `uv sync --extra embed`.
+embed = [
+    "sentence-transformers>=3",
+    "torch>=2.5",
 ]
 
 [dependency-groups]
@@ -14,6 +22,15 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.8",
 ]
+
+# CUDA 12.6 builds of torch, so Windows gets GPU support instead of the CPU-only PyPI wheel.
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu126" }
 
 [build-system]
 requires = ["hatchling"]
@@ -32,7 +49,9 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m 'not network and not embed_model'"
 markers = [
     "db: needs the Postgres database at DATABASE_URL (skipped when unreachable)",
+    "network: downloads from archive.org (deselected by default; run with -m network)",
+    "embed_model: loads the real embedding model (deselected by default; needs the embed extra)",
 ]

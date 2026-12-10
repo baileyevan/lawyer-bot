@@ -1,0 +1,168 @@
+# Practice Area scope for Georgia Statutes (O.C.G.A.).
+#
+# Only sections matched by an entry are kept in the Corpus. Each entry is either
+#   - a title, optionally narrowed by chapter, article and part, or
+#   - a single section (`section = "9-11-67.1"`).
+# A kept section carries the union of the practice_areas of every entry that matches it.
+# Practice Areas: personal_injury, landlord_tenant, debt_consumer, employment.
+# Numbers are strings because some carry letters (e.g. chapter "6A").
+# The title files to download are derived from this list.
+#
+# Review this list when the Practice Areas change (docs/BRIEF.md).
+
+# --- Car accidents / personal injury ---
+
+[[entry]]
+title = "51"
+chapter = "1"
+practice_areas = ["personal_injury"]
+note = "Torts: general provisions (negligence, duty of care)"
+
+[[entry]]
+title = "51"
+chapter = "4"
+practice_areas = ["personal_injury"]
+note = "Wrongful death"
+
+[[entry]]
+title = "51"
+chapter = "11"
+practice_areas = ["personal_injury"]
+note = "Defenses to tort actions (comparative fault, assumption of risk)"
+
+[[entry]]
+title = "51"
+chapter = "12"
+practice_areas = ["personal_injury"]
+note = "Damages"
+
+[[entry]]
+title = "9"
+chapter = "3"
+practice_areas = ["personal_injury"]
+note = "Limitations of actions"
+
+[[entry]]
+section = "9-11-67.1"
+practice_areas = ["personal_injury"]
+note = "Pre-suit settlement offers for motor vehicle tort claims"
+
+[[entry]]
+title = "40"
+chapter = "6"
+article = "11"
+practice_areas = ["personal_injury"]
+note = "Accidents and accident reports (§§ 40-6-270 to 40-6-279)"
+
+[[entry]]
+title = "40"
+chapter = "9"
+practice_areas = ["personal_injury"]
+note = "Motor vehicle liability insurance and financial responsibility"
+
+[[entry]]
+section = "33-7-11"
+practice_areas = ["personal_injury"]
+note = "Uninsured motorist coverage"
+
+[[entry]]
+title = "33"
+chapter = "34"
+practice_areas = ["personal_injury"]
+note = "Motor vehicle accident reparations"
+
+# --- Landlord-tenant ---
+
+[[entry]]
+title = "44"
+chapter = "7"
+practice_areas = ["landlord_tenant"]
+note = "Landlord and tenant (deposits, repairs, dispossessory proceedings)"
+
+# --- Debt collection and consumer problems ---
+
+[[entry]]
+title = "10"
+chapter = "1"
+article = "15"
+practice_areas = ["debt_consumer"]
+note = "Deceptive trade practices and the Fair Business Practices Act"
+
+[[entry]]
+title = "10"
+chapter = "1"
+article = "2"
+practice_areas = ["debt_consumer"]
+note = "Motor vehicle sales finance"
+
+[[entry]]
+title = "11"
+article = "9"
+part = "6"
+practice_areas = ["debt_consumer"]
+note = "Secured transactions: default and repossession (§§ 11-9-601 to 11-9-628)"
+
+[[entry]]
+title = "18"
+chapter = "4"
+practice_areas = ["debt_consumer"]
+note = "Garnishment"
+
+[[entry]]
+section = "9-3-24"
+practice_areas = ["debt_consumer"]
+note = "Limitation for actions on simple written contracts"
+
+[[entry]]
+section = "9-3-25"
+practice_areas = ["debt_consumer"]
+note = "Limitation for actions on open accounts and implied promises"
+
+[[entry]]
+section = "44-13-100"
+practice_areas = ["debt_consumer"]
+note = "Exemptions from levy"
+
+[[entry]]
+title = "10"
+chapter = "1"
+article = "34"
+practice_areas = ["debt_consumer"]
+note = "Identity theft (§ 10-1-910 et seq.)"
+
+# --- Employment ---
+
+[[entry]]
+title = "34"
+chapter = "1"
+practice_areas = ["employment"]
+note = "Labor and industrial relations: general provisions"
+
+[[entry]]
+title = "34"
+chapter = "4"
+practice_areas = ["employment"]
+note = "Minimum wage"
+
+[[entry]]
+title = "34"
+chapter = "5"
+practice_areas = ["employment"]
+note = "Sex discrimination in employment"
+
+[[entry]]
+title = "34"
+chapter = "6A"
+practice_areas = ["employment"]
+note = "Equal employment for persons with disabilities"
+
+[[entry]]
+title = "34"
+chapter = "7"
+practice_areas = ["employment"]
+note = "Employment generally (at-will employment, wages)"
+
+[[entry]]
+section = "45-1-4"
+practice_areas = ["employment"]
+note = "Public employee whistleblower protection"
