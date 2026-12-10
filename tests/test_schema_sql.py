@@ -1,0 +1,65 @@
+import re
+
+import pytest
+
+from lawyer_bot.db import schema_sql
+
+
+@pytest.fixture(scope="module")
+def sql() -> str:
+    # Collapse whitespace so checks do not depend on column alignment.
+    return re.sub(r"\s+", " ", schema_sql())
+
+
+def test_creates_vector_extension(sql):
+    assert "CREATE EXTENSION IF NOT EXISTS vector" in sql
+
+
+@pytest.mark.parametrize("table", ["authority", "piece"])
+def test_tables_are_idempotent(sql, table):
+    assert f"CREATE TABLE IF NOT EXISTS {table} (" in sql
+
+
+def test_every_create_is_idempotent(sql):
+    creates = re.findall(r"CREATE (?:UNIQUE )?(TABLE|INDEX|EXTENSION) (\S+ \S+ \S+)", sql)
+    assert creates
+    for _kind, rest in creates:
+        assert rest.startswith("IF NOT EXISTS")
+
+
+def test_authority_columns(sql):
+    assert "as_of_date DATE NOT NULL" in sql
+    assert "citation TEXT NOT NULL" in sql
+    assert "source_url TEXT NOT NULL" in sql
+    assert "title TEXT," in sql
+    assert "metadata JSONB NOT NULL DEFAULT '{}'" in sql
+    assert "created_at TIMESTAMPTZ" in sql
+    assert "UNIQUE (kind, jurisdiction, citation)" in sql
+
+
+def test_kind_check(sql):
+    assert "CHECK (kind IN ('statute', 'regulation', 'opinion'))" in sql
+
+
+def test_jurisdiction_check(sql):
+    assert "CHECK (jurisdiction IN ('federal', 'GA', 'CA', 'TX'))" in sql
+
+
+def test_piece_columns(sql):
+    assert "authority_id BIGINT NOT NULL REFERENCES authority (id) ON DELETE CASCADE" in sql
+    assert "position INTEGER NOT NULL" in sql
+    assert "text TEXT NOT NULL" in sql
+    # Nullable, with no fixed dimension until the embedding model is chosen.
+    assert "embedding vector," in sql
+    assert "UNIQUE (authority_id, position)" in sql
+
+
+def test_indexes(sql):
+    assert "ON authority (jurisdiction)" in sql
+    assert "ON piece (authority_id)" in sql
+
+
+def test_no_conversation_storage(sql):
+    # Brief R5: the server stores no chat content.
+    for word in ("conversation", "message", "chat"):
+        assert word not in sql.lower()

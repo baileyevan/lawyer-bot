@@ -13,3 +13,7 @@ data/
 __pycache__/
 *.pyc
 .venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
