@@ -89,3 +89,14 @@ SELECT p.id, p.authority_id, p.position, p.text, p.embedding, p.metadata
 FROM piece p
 JOIN authority a ON a.id = p.authority_id
 WHERE NOT a.overruled;
+
+-- Milestone 4: retrieval indexes (brief R14). An index is built at once over the rows already
+-- loaded, so `python -m lawyer_bot.db init` is enough: no re-ingest and no re-embedding.
+-- No column is added, so no table is rewritten. Retrieval reads pieces through
+-- retrievable_piece; Postgres inlines the view, so these indexes on piece still apply.
+-- Full-text search: the keyword query must use exactly this expression.
+CREATE INDEX IF NOT EXISTS piece_text_fts_idx ON piece USING gin (to_tsvector('english', text));
+-- Vector search by cosine distance (embedding <=> query).
+CREATE INDEX IF NOT EXISTS piece_embedding_hnsw_idx ON piece USING hnsw (embedding vector_cosine_ops);
+-- Exact matches of typed citations.
+CREATE INDEX IF NOT EXISTS authority_citation_idx ON authority (citation);
