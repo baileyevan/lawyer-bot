@@ -52,3 +52,28 @@ def test_no_data_dir_tracked():
         check=True,
     )
     assert result.stdout.strip() == ""
+
+
+FIXTURE_LIMIT_BYTES = 16 * 1024  # helper code that builds fixtures; no data files
+
+
+def test_fixtures_are_small_code_only():
+    # AC20: fixtures are synthetic and built in code; no legal data files in the repo.
+    fixtures = ROOT / "tests" / "fixtures"
+    files = [p for p in fixtures.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    assert files
+    for path in files:
+        assert path.suffix == ".py", path
+        assert path.stat().st_size < FIXTURE_LIMIT_BYTES, path
+
+
+def test_no_legal_data_files_tracked():
+    result = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    suspicious = [
+        name
+        for name in result.stdout.splitlines()
+        if name.endswith((".odt", ".rtf", ".jsonl")) or name.startswith("data/")
+    ]
+    assert suspicious == []

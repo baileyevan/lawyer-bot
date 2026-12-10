@@ -3,6 +3,7 @@ import re
 import pytest
 
 from lawyer_bot.db import schema_sql
+from lawyer_bot.embedding import EMBEDDING_DIMENSION
 
 
 @pytest.fixture(scope="module")
@@ -49,8 +50,8 @@ def test_piece_columns(sql):
     assert "authority_id BIGINT NOT NULL REFERENCES authority (id) ON DELETE CASCADE" in sql
     assert "position INTEGER NOT NULL" in sql
     assert "text TEXT NOT NULL" in sql
-    # Nullable, with no fixed dimension until the embedding model is chosen.
-    assert "embedding vector," in sql
+    # Nullable, sized for the embedding model.
+    assert "embedding vector(1024)," in sql
     assert "UNIQUE (authority_id, position)" in sql
 
 
@@ -63,3 +64,23 @@ def test_no_conversation_storage(sql):
     # Brief R5: the server stores no chat content.
     for word in ("conversation", "message", "chat"):
         assert word not in sql.lower()
+
+
+def test_embedding_dimension_matches_model(sql):
+    # Every dimension written in schema.sql must be EMBEDDING_DIMENSION (AC19).
+    dims = re.findall(r"vector\((\d+)\)", sql) + re.findall(
+        r"vector_dims\(embedding\) <> (\d+)", sql
+    )
+    assert dims
+    assert {int(d) for d in dims} == {EMBEDDING_DIMENSION}
+
+
+def test_embedding_migration_block(sql):
+    assert "DO $$" in sql and "END $$;" in sql
+    assert "format_type(atttypid, atttypmod) <> 'vector(1024)'" in sql
+    assert (
+        "SET embedding = NULL WHERE embedding IS NOT NULL AND vector_dims(embedding) <> 1024" in sql
+    )
+    assert "ALTER TABLE piece ALTER COLUMN embedding TYPE vector(1024)" in sql
+    # The NULLing happens before the type change.
+    assert sql.index("SET embedding = NULL") < sql.index("ALTER COLUMN embedding TYPE")

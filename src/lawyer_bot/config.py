@@ -2,15 +2,18 @@
 
 The answering model is a configuration choice (brief R6): a local Ollama model for
 development, or Claude Haiku for demos. Switching needs only an environment change.
+Embeddings are computed locally with an open model (brief R17).
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LlmProvider = Literal["ollama", "anthropic"]
+EmbeddingDevice = Literal["auto", "cuda", "cpu"]
 
 DEFAULT_DATABASE_URL = "postgresql://lawyer_bot:lawyer_bot_local@127.0.0.1:5432/lawyer_bot"
 
@@ -33,6 +36,12 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     # The URL carries the database password, so keep it out of repr()/str().
     database_url: str = Field(default=DEFAULT_DATABASE_URL, repr=False)
+    # Downloaded and processed legal data (git-ignored, brief R7).
+    data_dir: Path = Path("data")
+    embedding_model: str = "BAAI/bge-m3"
+    # "auto": CUDA when available, otherwise the CPU (slow) with a warning.
+    embedding_device: EmbeddingDevice = "auto"
+    embedding_batch_size: int = Field(default=8, gt=0)
 
     @model_validator(mode="after")
     def _anthropic_needs_key(self) -> Self:

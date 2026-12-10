@@ -59,5 +59,9 @@ def test_env_example_lists_every_setting_and_compose_var():
         "POSTGRES_PASSWORD",
         "POSTGRES_DB",
         "POSTGRES_PORT",
+        "DATA_DIR",
+        "EMBEDDING_MODEL",
+        "EMBEDDING_DEVICE",
+        "EMBEDDING_BATCH_SIZE",
     }
     assert re.search(r"^ANTHROPIC_API_KEY=\s*$", env_example, flags=re.MULTILINE)
