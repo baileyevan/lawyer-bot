@@ -187,6 +187,48 @@ start of the piece text and its source URL. `[citation match]` marks pieces of a
 - The Python API for later milestones is `lawyer_bot.retrieval.search` and `Retriever`. Query
   text is never logged or stored (R5).
 
+## Evaluating retrieval
+
+A reviewed question set (brief R25) lives in
+[`src/lawyer_bot/evaluation/test_set.toml`](src/lawyer_bot/evaluation/test_set.toml): 60 in-scope
+questions (5 for each Covered State and Practice Area, typed `direct`, `intake` or
+`issue_assessment`) and out-of-scope questions the bot should decline with a Referral. Each
+in-scope question lists its expected Authorities, including landmark Opinions such as
+*Li v. Yellow Cab Co.*, so gaps in Opinion selection (R10) show up. Questions ask for Legal
+Information; "should I sue?" questions expect an Issue Assessment with no verdict (ADR 0001).
+
+Check the file offline (no database or model needed). It prints counts per state, Practice Area
+and question type, and every expected Authority still marked `needs_review`:
+
+```bash
+uv run python -m lawyer_bot.evaluation validate
+```
+
+Then measure retrieval (needs the database and the `embed` extra). `--k` is 1-50 (default 10),
+`--state` limits the run to one Covered State, `--file` uses another question set:
+
+```bash
+docker compose up -d db
+uv run --extra embed python -m lawyer_bot.evaluation run --state GA
+```
+
+- **Metrics (R26):** hit@1, hit@5, hit@k, recall@k and MRR, overall and per state, Practice
+  Area and question type, plus each miss with the top 3 citations retrieved.
+- **Not loaded:** an expected Authority that is not in the Corpus yet (for now every California,
+  Texas and federal Authority and every Opinion) is listed under "not loaded" and is not counted
+  as a miss. A question with no expected Authority in the Corpus is "not evaluable" and is not
+  searched; a group with nothing evaluated shows `n/a`. Overruled Opinions are listed the same way.
+- **Answer metrics:** citation grounding, citing an expected Authority, declining out-of-scope
+  questions, Intake, and no verdicts (R1) are computed once Milestone 6 supplies an answer
+  function. Until then they show as "not available".
+- **Saved results:** each run writes `results.json` (every question's statuses, ranks and
+  retrieved citations, no piece text) and `summary.md` (the tables, for the README) to
+  `DATA_DIR/eval/<UTC yyyymmdd-HHMMSS>/`, which git ignores. Use `--out DIR` to choose another
+  folder or `--no-save` to only print.
+- **Review step:** citations outside the planner's checked pool, and the least certain ones in it,
+  carry `needs_review = true`. A person checks each against the source and clears the flag by
+  editing the file. `validate` lists them.
+
 ## Checks
 
 ```bash
@@ -206,5 +248,9 @@ Retrieval tests: `tests/test_retrieval_query.py`, `test_retrieval_fusion.py`,
 `test_retrieval_search.py` and `test_search_cli.py` use fakes and run offline;
 `test_retrieval_db.py` runs the SQL on a throwaway schema (`db`); `test_retrieval_real.py` runs a
 real `bge-m3` query end to end (`embed_model`, and the db running).
+
+Evaluation tests: `tests/test_eval_question_set.py`, `test_eval_citations.py`,
+`test_eval_runner.py`, `test_eval_answers.py` and `test_eval_cli.py` use fakes and run offline;
+`test_eval_corpus_db.py` reads the Corpus index SQL on a throwaway schema (`db`).
 
 Legal data downloaded or built by the scripts goes in `data/`, which git ignores (brief R7).
