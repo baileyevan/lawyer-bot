@@ -1,0 +1,448 @@
+/* Lawyer Bot chat page.
+ *
+ * Colours and their contrast ratios (WCAG 2, text on background; 4.5:1 is the minimum):
+ *   text      #1a1a1a on #ffffff (page)            17.40:1
+ *   text      #1a1a1a on #fff4d6 (notices)         15.88:1
+ *   text      #1a1a1a on #f5f5f5 (bot replies)     15.96:1
+ *   text      #1a1a1a on #e8f0fe (your messages)   15.19:1
+ *   muted     #4a4a4a on #ffffff                    8.86:1
+ *   muted     #4a4a4a on #f5f5f5                    8.13:1
+ *   muted     #4a4a4a on #fff4d6                    8.09:1
+ *   links     #0b57d0 on #f5f5f5                    5.86:1
+ *   hovered   #0842a0 on #f5f5f5                    8.38:1
+ *   visited   #6a1b9a on #f5f5f5                    8.61:1
+ *   button    #ffffff on #0b57d0                    6.39:1
+ *   hovered   #ffffff on #0842a0                    9.14:1
+ *   pressed   #ffffff on #062e6f                   12.90:1
+ *   secondary #0b57d0 on #ffffff                    6.39:1
+ *   hovered   #0842a0 on #e8f0fe                    7.98:1
+ *   pressed   #062e6f on #d2e3fc                    9.91:1
+ *   disabled  #595959 on #e6e6e6                    5.61:1
+ *   alert     #7a1c00 on #fde8e4                    8.95:1
+ *   too long  #7a1c00 on #ffffff                   10.53:1
+ */
+
+:root {
+  color-scheme: light;
+  --text: #1a1a1a;
+  --muted: #4a4a4a;
+  --page: #ffffff;
+  --notice-bg: #fff4d6;
+  --bot-bg: #f5f5f5;
+  --user-bg: #e8f0fe;
+  --accent: #0b57d0;
+  --accent-hover: #0842a0;
+  --accent-active: #062e6f;
+  --accent-active-bg: #d2e3fc;
+  --visited: #6a1b9a;
+  --disabled-text: #595959;
+  --disabled-bg: #e6e6e6;
+  --alert: #7a1c00;
+  --alert-bg: #fde8e4;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* A fixed shell: the page itself never scrolls, so the notices header always stays at the
+ * top. Only the conversation (and, on very small screens, the area below the header)
+ * scrolls. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--page);
+}
+
+.visually-hidden,
+.status:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.site-header {
+  flex: none;
+  padding: 0.75rem 1rem;
+  background: var(--notice-bg);
+  border-bottom: 2px solid var(--text);
+}
+
+.site-title {
+  margin: 0 0 0.25rem;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.disclaimers p {
+  margin: 0.15rem 0;
+  font-size: 0.95rem;
+}
+
+.notices-short {
+  display: none;
+}
+
+.notices-short summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* The full text, when opened on a small screen, scrolls inside the header. */
+.notices-more {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.chat {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem 1rem;
+  gap: 0.5rem;
+}
+
+.banner {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  color: var(--alert);
+  background: var(--alert-bg);
+  border: 1px solid var(--alert);
+  border-radius: 4px;
+}
+
+.banner[hidden] {
+  display: none;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.controls label,
+.composer label {
+  font-weight: 600;
+}
+
+select,
+textarea,
+button {
+  font: inherit;
+  color: var(--text);
+}
+
+select {
+  min-width: 14rem;
+  max-width: 100%;
+  padding: 0.35rem 0.5rem;
+  background: var(--page);
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+}
+
+.chat-log {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 8rem;
+  overflow-y: auto;
+  padding: 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--page);
+}
+
+.log-hint,
+.hint,
+.status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.hint:empty {
+  display: none;
+}
+
+.message {
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.message.user {
+  background: var(--user-bg);
+  margin-left: 2rem;
+}
+
+.message.bot {
+  background: var(--bot-bg);
+  margin-right: 2rem;
+}
+
+.message.problem {
+  color: var(--alert);
+  background: var(--alert-bg);
+}
+
+.message .who {
+  margin: 0 0 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.message.problem .who {
+  color: var(--alert);
+}
+
+/* Answers are plain text; line breaks from the server are kept. */
+.message .text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.sources-heading {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.sources {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.sources a {
+  color: var(--accent);
+}
+
+.sources a:visited {
+  color: var(--visited);
+}
+
+.sources a:hover,
+.sources a:active {
+  color: var(--accent-hover);
+}
+
+.as-of {
+  color: var(--muted);
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.composer-notes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.count.over {
+  color: var(--alert);
+  font-weight: 600;
+}
+
+textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.5rem;
+  resize: vertical;
+  background: var(--page);
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+button {
+  padding: 0.45rem 1rem;
+  color: #ffffff;
+  background: var(--accent);
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+button:active {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
+}
+
+button.secondary {
+  color: var(--accent);
+  background: var(--page);
+}
+
+button.secondary:hover {
+  color: var(--accent-hover);
+  background: var(--user-bg);
+}
+
+button.secondary:active {
+  color: var(--accent-active);
+  background: var(--accent-active-bg);
+}
+
+button[hidden] {
+  display: none;
+}
+
+button:disabled,
+button:disabled:hover,
+select:disabled,
+textarea:disabled {
+  color: var(--disabled-text);
+  background: var(--disabled-bg);
+  border-color: var(--disabled-text);
+  cursor: not-allowed;
+}
+
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+textarea:focus-visible,
+.chat-log:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* Phones and short screens: the short notices (full text one tap away), so the header
+ * stays under about 30% of the screen height. */
+@media (max-width: 600px), (max-height: 500px) {
+  .site-header {
+    padding: 0.4rem 0.75rem;
+  }
+
+  .site-title {
+    font-size: 1.05rem;
+    margin-bottom: 0.1rem;
+  }
+
+  .notices-full {
+    display: none;
+  }
+
+  .notices-short {
+    display: block;
+  }
+
+  .disclaimers p {
+    margin: 0;
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+
+  .chat {
+    padding: 0.5rem 0.75rem 0.75rem;
+  }
+
+  .chat-log {
+    min-height: 6rem;
+  }
+}
+
+/* Phones: one column, no horizontal scrolling. */
+@media (max-width: 600px) {
+  .controls label,
+  .controls select {
+    flex: 1 1 100%;
+  }
+
+  select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .controls button {
+    flex: 1 1 auto;
+    padding: 0.3rem 0.5rem;
+  }
+
+  .controls label {
+    font-size: 0.9rem;
+  }
+
+  textarea {
+    height: 3.5rem;
+    min-height: 2.75rem;
+  }
+
+  .message.user,
+  .message.bot {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .actions button {
+    flex: 1 1 auto;
+  }
+}
+
+/* Landscape phones: the title sits beside the notices to save height. */
+@media (max-height: 500px) {
+  .site-header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+  }
+
+  .site-title {
+    flex: none;
+    margin: 0;
+  }
+
+  .disclaimers {
+    min-width: 0;
+  }
+
+  textarea {
+    height: 2.75rem;
+    min-height: 2.75rem;
+  }
+}

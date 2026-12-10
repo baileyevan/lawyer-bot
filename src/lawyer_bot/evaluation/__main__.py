@@ -35,7 +35,7 @@ from pathlib import Path
 import psycopg
 from pydantic import ValidationError
 
-from lawyer_bot.answering import Answerer, ChatProvider, get_provider, make_answer_fn
+from lawyer_bot.answering import Answerer, ChatProvider, LlmError, get_provider, make_answer_fn
 from lawyer_bot.config import Settings
 from lawyer_bot.db import DatabaseError, _safe_reason, _settings_error, connect, describe_target
 from lawyer_bot.embedding import Embedder, EmbeddingSetupError, get_embedder, require_extra
@@ -204,6 +204,10 @@ def _evaluate(
             raise DatabaseError(f"evaluation failed at {target}: {reason}") from exc
 
 
+def _warn(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
 def _use_replacement_on_unencodable_output() -> None:
     # Citations can hold characters (§) the console encoding lacks; print "?" rather than fail.
     reconfigure = getattr(sys.stdout, "reconfigure", None)
@@ -223,7 +227,7 @@ def _run(
     settings = Settings()  # a missing ANTHROPIC_API_KEY fails here, before connecting
     owned = None
     if args.answers and provider is None:
-        provider = owned = get_provider(settings)
+        provider = owned = get_provider(settings, warn=_warn)
     try:
         report = _evaluate(
             args, settings, questions, embedder_factory, provider if args.answers else None
@@ -273,7 +277,7 @@ def main(
     except ValidationError as exc:
         print(f"error: {_settings_error(exc)}", file=sys.stderr)
         return 2
-    except EmbeddingSetupError as exc:
+    except (EmbeddingSetupError, LlmError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except (QueryError, ValueError) as exc:

@@ -39,8 +39,9 @@ GENERIC_INTAKE_QUESTIONS: tuple[str, ...] = (
 
 INTAKE_INTRO = "Before I give you an Issue Assessment, a few questions about the facts:"
 INTAKE_OUTRO = (
-    "Answer them in one message, or type /skip to get the Issue Assessment without them. "
-    "Leave out names, account numbers and other personal details."
+    "Answer them in one message, or skip the follow-up questions to get the Issue "
+    "Assessment without them (in the terminal chat, type /skip). Leave out names, account "
+    "numbers and other personal details."
 )
 
 

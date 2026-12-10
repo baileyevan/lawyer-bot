@@ -273,3 +273,168 @@ def test_get_provider_anthropic_from_settings(monkeypatch):
     assert isinstance(provider, AnthropicProvider)
     provider.complete("s", MESSAGES, max_tokens=1)
     assert recorder.requests[0].headers["x-api-key"] == FAKE_KEY
+
+
+# --- Milestone 7 AC31: replies are read with a byte cap ---
+
+
+class ChunkStream(httpx.SyncByteStream):
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+        self.read = 0
+
+    def __iter__(self):
+        for chunk in self.chunks:
+            self.read += 1
+            yield chunk
+
+
+def big_chunks(total: int, size: int = 64 * 1024):
+    sent = 0
+    while sent < total:
+        piece = min(size, total - sent)
+        yield b"a" * piece
+        sent += piece
+
+
+@pytest.mark.parametrize("make", ["ollama", "anthropic"])
+def test_reply_over_1_mib_raises_a_fixed_error(make):
+    stream = ChunkStream(big_chunks(4 * llm.MAX_RESPONSE_BYTES))
+    recorder = Recorder(httpx.Response(200, stream=stream))
+    provider = ollama(recorder) if make == "ollama" else anthropic(recorder)
+    with pytest.raises(LlmError) as exc_info:
+        provider.complete("system prompt", MESSAGES, max_tokens=10)
+    assert "larger than 1 MiB" in str(exc_info.value)
+    assert_safe(exc_info.value)
+    # Reading stopped soon after the cap: the rest of the body was never read.
+    assert stream.read <= llm.MAX_RESPONSE_BYTES // (64 * 1024) + 1
+
+
+@pytest.mark.parametrize("make", ["ollama", "anthropic"])
+def test_declared_length_over_1_mib_is_refused_before_reading(make):
+    stream = ChunkStream([b"{}"])
+    headers = {"content-length": str(llm.MAX_RESPONSE_BYTES + 1)}
+    recorder = Recorder(httpx.Response(200, headers=headers, stream=stream))
+    provider = ollama(recorder) if make == "ollama" else anthropic(recorder)
+    with pytest.raises(LlmError, match="larger than 1 MiB"):
+        provider.complete("s", MESSAGES, max_tokens=1)
+    assert stream.read == 0
+
+
+def test_reply_of_exactly_1_mib_is_read():
+    content = json.dumps({"message": {"content": "ok"}}).encode()
+    body = content + b" " * (llm.MAX_RESPONSE_BYTES - len(content))
+    assert len(body) == llm.MAX_RESPONSE_BYTES
+    recorder = Recorder(httpx.Response(200, stream=ChunkStream([body[:500_000], body[500_000:]])))
+    assert ollama(recorder).complete("s", MESSAGES, max_tokens=1) == "ok"
+
+
+def test_anthropic_retry_statuses_still_work_with_streaming():
+    sleeps = []
+    recorder = Recorder(httpx.Response(529, headers={"retry-after": "2"}), ok_anthropic("fine"))
+    assert anthropic(recorder, sleeps).complete("s", MESSAGES, max_tokens=1) == "fine"
+    assert sleeps == [2.0]
+
+
+# --- AC32: owned clients ignore the environment ---
+
+
+def test_owned_clients_do_not_trust_the_environment(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.invalid:9")
+    monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/ca.pem")
+    for provider in (
+        OllamaProvider("http://localhost:11434", "m"),
+        AnthropicProvider(FAKE_KEY, "claude-haiku-5-5"),
+    ):
+        assert provider._client.trust_env is False
+        provider.close()
+
+
+# --- ping() ---
+
+
+def test_ollama_ping_gets_api_tags_with_a_short_timeout():
+    recorder = Recorder(httpx.Response(200, json={"models": []}))
+    ollama(recorder).ping()
+    request = recorder.requests[0]
+    assert request.method == "GET" and str(request.url) == "http://localhost:11434/api/tags"
+    assert request.extensions["timeout"]["read"] == llm.PING_TIMEOUT_SECONDS
+
+
+@pytest.mark.parametrize(
+    "response",
+    [httpx.ConnectError("refused"), httpx.ReadTimeout("slow"), httpx.Response(500)],
+)
+def test_ollama_ping_failures_raise_llm_error(response):
+    with pytest.raises(LlmError) as exc_info:
+        ollama(Recorder(response)).ping()
+    assert_safe(exc_info.value)
+
+
+def test_anthropic_ping_makes_no_request():
+    recorder = Recorder(ok_anthropic("x"))
+    anthropic(recorder).ping()
+    assert recorder.requests == []
+
+
+# --- AC33: OLLAMA_BASE_URL checks ---
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:11434",
+        "http://LOCALHOST:11434",
+        "http://127.0.0.1:11434",
+        "http://127.8.9.10:11434",
+        "http://[::1]:11434",
+        "https://ollama.example.test",
+        "https://10.1.2.3:11434",
+    ],
+)
+def test_allowed_ollama_urls(url):
+    warnings = []
+    provider = get_provider(settings(ollama_base_url=url), warn=warnings.append)
+    assert isinstance(provider, OllamaProvider) and warnings == []
+    provider.close()
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["ftp://localhost:11434", "file:///tmp/x", "localhost:11434", "http://", "javascript:x"],
+)
+def test_ollama_url_must_be_http_or_https(url):
+    with pytest.raises(LlmError) as exc_info:
+        get_provider(settings(ollama_base_url=url))
+    assert str(exc_info.value) == llm.OLLAMA_URL_TEXT
+
+
+@pytest.mark.parametrize(
+    "url", ["http://10.1.2.3:11434", "http://ollama.example.test", "http://user:pw@192.168.0.9"]
+)
+def test_remote_plain_http_is_refused_without_the_override(url):
+    with pytest.raises(LlmError) as exc_info:
+        get_provider(settings(ollama_base_url=url))
+    assert str(exc_info.value) == llm.OLLAMA_REMOTE_HTTP_TEXT
+    assert "pw" not in str(exc_info.value) and "10.1.2.3" not in str(exc_info.value)
+
+
+def test_remote_plain_http_with_the_override_only_warns():
+    warnings = []
+    provider = get_provider(
+        settings(ollama_base_url="http://10.1.2.3:11434", ollama_allow_remote_http=True),
+        warn=warnings.append,
+    )
+    assert isinstance(provider, OllamaProvider)
+    assert warnings == [llm.OLLAMA_REMOTE_HTTP_WARNING]
+    provider.close()
+
+
+def test_anthropic_ignores_the_ollama_url(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    provider = get_provider(
+        settings(llm_provider="anthropic", anthropic_api_key=FAKE_KEY, ollama_base_url="ftp://x")
+    )
+    assert isinstance(provider, AnthropicProvider)
+    provider.close()

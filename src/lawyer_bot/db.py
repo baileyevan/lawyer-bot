@@ -61,6 +61,26 @@ def connect(
         raise DatabaseError(f"cannot connect to the database at {target}: {reason}") from exc
 
 
+INIT_HINT = "run: uv run python -m lawyer_bot.db init"
+CHECK_SQL = "SELECT 1 FROM retrievable_piece LIMIT 1"
+
+
+def check_corpus_tables(conn: psycopg.Connection, settings: Settings) -> None:
+    """Raise DatabaseError (safe to print) unless the Corpus tables and the retrieval
+    view can be read."""
+    target = describe_target(settings.database_url)
+    try:
+        with conn.transaction():
+            conn.execute(CHECK_SQL)
+    except psycopg.errors.UndefinedTable as exc:
+        raise DatabaseError(
+            f"the database at {target} has no Corpus tables or retrieval view; {INIT_HINT}"
+        ) from exc
+    except psycopg.Error as exc:
+        reason = _safe_reason(exc, settings.database_url)
+        raise DatabaseError(f"the database at {target} cannot be read: {reason}") from exc
+
+
 def schema_sql() -> str:
     """Return the text of the packaged schema.sql."""
     return resources.files("lawyer_bot").joinpath("schema.sql").read_text(encoding="utf-8")

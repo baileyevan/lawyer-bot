@@ -18,17 +18,20 @@ import argparse
 import sys
 from collections.abc import Callable
 
-import psycopg
 from pydantic import ValidationError
 
 from lawyer_bot.answering import Answerer, ChatProvider, Conversation, LlmError, get_provider
 from lawyer_bot.answering.conversation import MAX_MESSAGE_CHARS, STATE_QUESTION
 from lawyer_bot.config import Settings
-from lawyer_bot.db import DatabaseError, _safe_reason, _settings_error, connect, describe_target
+from lawyer_bot.db import (
+    DatabaseError,
+    _settings_error,
+    check_corpus_tables,
+    connect,
+)
 from lawyer_bot.embedding import Embedder, EmbeddingSetupError, get_embedder, require_extra
 from lawyer_bot.retrieval import Retriever
 
-INIT_HINT = "run: uv run python -m lawyer_bot.db init"
 PROMPT = "> "
 BANNER = (
     "Lawyer Bot: Legal Information, not Legal Advice.",
@@ -43,7 +46,6 @@ HELP = (
     "/quit                  end the chat (Ctrl+C or end of input also work)",
 )
 TOO_LONG = f"That message is longer than {MAX_MESSAGE_CHARS:,} characters; please shorten it."
-CHECK_SQL = "SELECT 1 FROM retrievable_piece LIMIT 1"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -54,25 +56,15 @@ def _parser() -> argparse.ArgumentParser:
     )
 
 
+def _warn(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
 def _use_replacement_on_unencodable_output() -> None:
     # Citations hold characters (§) the console encoding may lack; print "?" rather than fail.
     reconfigure = getattr(sys.stdout, "reconfigure", None)
     if reconfigure is not None:
         reconfigure(errors="replace")
-
-
-def _check_tables(conn: psycopg.Connection, settings: Settings) -> None:
-    target = describe_target(settings.database_url)
-    try:
-        with conn.transaction():
-            conn.execute(CHECK_SQL)
-    except psycopg.errors.UndefinedTable as exc:
-        raise DatabaseError(
-            f"the database at {target} has no Corpus tables or retrieval view; {INIT_HINT}"
-        ) from exc
-    except psycopg.Error as exc:
-        reason = _safe_reason(exc, settings.database_url)
-        raise DatabaseError(f"the database at {target} cannot be read: {reason}") from exc
 
 
 def _loop(conversation: Conversation, input_fn: Callable[[str], str]) -> None:
@@ -109,11 +101,11 @@ def _session(
         embedder_factory = get_embedder
     owned = None
     if provider is None:
-        provider = owned = get_provider(settings)
+        provider = owned = get_provider(settings, warn=_warn)
     try:
         with connect(settings) as conn:
             conn.read_only = True
-            _check_tables(conn, settings)
+            check_corpus_tables(conn, settings)
             retriever = Retriever(settings, embedder_factory=embedder_factory)
             print("Loading the search model...", file=sys.stderr)
             retriever.embedder()  # a setup problem fails here, not on the first question

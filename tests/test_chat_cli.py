@@ -19,6 +19,7 @@ from fixtures.answering import (
 from fixtures.ga_odt import FakeEmbedder
 from lawyer_bot import chat as cli
 from lawyer_bot.answering import LlmError
+from lawyer_bot.db import CHECK_SQL
 
 DB_PASSWORD = "s3cret-chat-pass"
 QUESTION = "How long does a landlord in Georgia have to return a security deposit?"
@@ -172,7 +173,7 @@ def test_output_uses_replacement_for_unencodable_characters(env, fake_db, monkey
 def test_the_table_check_runs_read_only(env, fake_db):
     assert run() == 0
     conn = fake_db["conn"]
-    assert conn.read_only is True and conn.executed == [cli.CHECK_SQL]
+    assert conn.read_only is True and conn.executed == [CHECK_SQL]
 
 
 # --- AC36: startup failures ---

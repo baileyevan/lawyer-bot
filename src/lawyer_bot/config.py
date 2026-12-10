@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     embedding_batch_size: int = Field(default=8, gt=0)
     # Postgres statement_timeout for one search, so a slow query cannot hang a turn.
     search_statement_timeout_ms: int = Field(default=10_000, gt=0)
+    # Plain-http Ollama on another machine sends prompts unencrypted; refused unless true.
+    ollama_allow_remote_http: bool = False
+    # Web chat (python -m lawyer_bot.web): chat requests per minute per client address,
+    # answers that may run at once, and the Host header values the server accepts.
+    web_rate_limit_per_minute: int = Field(default=10, gt=0)
+    web_max_concurrent_answers: int = Field(default=2, gt=0)
+    web_allowed_hosts: str = "127.0.0.1,localhost"
 
     @model_validator(mode="after")
     def _anthropic_needs_key(self) -> Self:
@@ -57,6 +64,11 @@ class Settings(BaseSettings):
             if key is None or not key.get_secret_value().strip():
                 raise ValueError("ANTHROPIC_API_KEY is required when LLM_PROVIDER=anthropic")
         return self
+
+    @property
+    def allowed_hosts(self) -> list[str]:
+        """WEB_ALLOWED_HOSTS as a list, without blanks."""
+        return [host.strip() for host in self.web_allowed_hosts.split(",") if host.strip()]
 
     @property
     def answering_model(self) -> tuple[LlmProvider, str]:

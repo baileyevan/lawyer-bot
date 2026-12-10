@@ -14,10 +14,10 @@ from lawyer_bot.answering.answerer import ERROR_TEXTS, Answerer, decline
 from lawyer_bot.answering.intake import intake_questions, intake_text
 from lawyer_bot.answering.llm import LlmError
 from lawyer_bot.answering.route import route
-from lawyer_bot.answering.states import STATE_NAMES, Jurisdiction, parse_state
+from lawyer_bot.answering.states import STATE_NAMES, Jurisdiction, jurisdiction, parse_state
 from lawyer_bot.embedding import EmbeddingSetupError
 from lawyer_bot.retrieval import COVERED_STATES, QueryError
-from lawyer_bot.retrieval.query import MAX_QUERY_CHARS
+from lawyer_bot.retrieval.query import MAX_QUERY_CHARS, check_characters
 
 MAX_MESSAGE_CHARS = MAX_QUERY_CHARS
 STATE_QUESTION = "Which state are you in?"
@@ -27,8 +27,9 @@ COVERED_STATE_NAMES = ", ".join(_COVERED[:-1]) + " and " + _COVERED[-1]
 COVERED_NOTICE = "{state} it is. Ask a question or describe your situation."
 UNCOVERED_NOTICE = (
     "{state} is not a Covered State. I cover " + COVERED_STATE_NAMES + ". For {state} I can "
-    'only use federal law, and those answers are labelled "General, may differ in your '
-    'state". Ask a question or describe your situation.'
+    "only use federal law, and no federal law is loaded yet, so most questions will be "
+    "declined with a pointer to legal help. Any answer I can give is labelled "
+    '"General, may differ in your state". Ask a question or describe your situation.'
 )
 NEW_CONVERSATION = "Started a new conversation. " + STATE_QUESTION
 NOTHING_TO_SKIP = (
@@ -65,6 +66,35 @@ class _PendingIntake:
     questions: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class ConversationState:
+    """What a stateless caller (the web page) keeps between turns: the chosen state and
+    the situation whose Intake is pending. Nothing else: the Intake questions are rebuilt
+    from the situation, and answers, citations and links are never part of it."""
+
+    state: Jurisdiction | None = None
+    pending_situation: str | None = None
+
+
+def _pending_from(situation: object) -> _PendingIntake | None:
+    """The Intake for a pending situation from outside, or None when the text is not one
+    this conversation would have asked Intake for (too long, unsupported characters, or
+    not routed as a situation)."""
+    if not isinstance(situation, str):
+        return None
+    text = situation.strip()
+    if not text or len(text) > MAX_MESSAGE_CHARS:
+        return None
+    try:
+        check_characters(text)
+    except QueryError:
+        return None
+    routed = route(text)
+    if routed.kind != "situation":
+        return None
+    return _PendingIntake(situation=text, questions=intake_questions(routed.practice_area))
+
+
 def error_message(exc: BaseException) -> str:
     """A fixed one-line message for each class of failure. Never the exception text."""
     if isinstance(exc, LlmError):
@@ -91,6 +121,23 @@ class Conversation:
         self.state: Jurisdiction | None = None
         self._pending: _PendingIntake | None = None
 
+    @classmethod
+    def from_state(cls, answerer: Answerer, saved: ConversationState) -> "Conversation":
+        """A conversation that continues from `saved`. The saved state is untrusted: the
+        Jurisdiction is rebuilt from its code, and a pending situation that fails the
+        checks in `_pending_from` is dropped (no Intake pending)."""
+        conversation = cls(answerer)
+        place = saved.state
+        if place is not None and place.code in STATE_NAMES:
+            conversation.state = jurisdiction(place.code)
+            conversation._pending = _pending_from(saved.pending_situation)
+        return conversation
+
+    def export_state(self) -> ConversationState:
+        """The state a caller keeps to continue this conversation with `from_state`."""
+        pending = self._pending.situation if self._pending is not None else None
+        return ConversationState(state=self.state, pending_situation=pending)
+
     @property
     def intake_pending(self) -> bool:
         return self._pending is not None
@@ -102,10 +149,13 @@ class Conversation:
 
     def send(self, text: str) -> Reply:
         """Handle one message. Never raises; failures become `error` declines."""
+        pending_before = self._pending
         try:
             reply = self._turn(text)
         except Exception as exc:  # the answering boundary: nothing escapes (AC22)
-            self._pending = None
+            # Keep any Intake that was pending, so the user can send the replies again
+            # once the failure (e.g. an unreachable model) has passed.
+            self._pending = pending_before
             answer = decline("error", self.state, message=error_message(exc))
             return Reply(text=answer.text, answer=answer, error=exc)
         if self.state is None and STATE_QUESTION not in reply.text:

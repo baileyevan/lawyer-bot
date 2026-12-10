@@ -25,6 +25,7 @@ class CitedAuthority:
     source_url: str
     as_of_date: date
     kind: str
+    case_name: str | None = None
 
 
 @dataclass(frozen=True)

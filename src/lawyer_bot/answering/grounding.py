@@ -108,10 +108,21 @@ _UNIT_AHEAD = (
 _ORDINAL_WORD = re.compile(
     r"\b(" + "|".join(sorted(_ORDINALS, key=len, reverse=True)) + r")\b" + _UNIT_AHEAD
 )
-# "a year", "an hour", "a business day": one unit.
-_ARTICLE = re.compile(r"\ban?\b" + _UNIT_AHEAD)
-# "twice", "double", "triple", "treble" the amount, as "N times".
-_MULTIPLIER_WORDS = re.compile(r"\b(twice|double|triple|treble)\b")
+# "a year", "an hour", "a business day": one unit. Not "a year-to-year tenancy" or "a
+# month-to-month lease", which name a kind of tenancy rather than a duration.
+_ARTICLE = re.compile(
+    r"\ban?\b(?=[\s-]+(?:(?:"
+    + "|".join(_QUALIFIERS)
+    + r")[\s-]+)?(?:"
+    + "|".join(_UNITS)
+    + r")s?\b(?!-to-))"
+)
+# Before "a/an <unit>", these make it a rate, not a duration: "$5.15 an hour",
+# "5 dollars a day", "per a year".
+_RATE_BEFORE = re.compile(r"(?:\$\s?\d+(?:\.\d+)?|\b\d+(?:\.\d+)?\s+dollars?|\bper)\s+$")
+_RATE_LOOKBACK_CHARS = 40
+# "twice", "double", "triple", "treble" the amount, as "N times". Not "double-check".
+_MULTIPLIER_WORDS = re.compile(r"\b(twice|double|triple|treble)\b(?!-[a-z])")
 _MULTIPLIER_VALUES = {"twice": "2", "double": "2", "triple": "3", "treble": "3"}
 
 _DURATION = re.compile(
@@ -162,6 +173,12 @@ def _number_words(text: str) -> str:
     return _NUMBER_RUN.sub(lambda m: _run_value(m.group()), text)
 
 
+def _one_unit(match: re.Match[str], text: str) -> str:
+    """ "1" for "a"/"an" before a unit, unless a money amount or "per" comes before it."""
+    before = text[max(0, match.start() - _RATE_LOOKBACK_CHARS) : match.start()]
+    return match.group() if _RATE_BEFORE.search(before) else "1"
+
+
 def normalise_numbers(text: str) -> str:
     """Lower case, one kind of dash, number words and ordinals as digits ("one hundred
     eighty" is 180, "the 30th day" and "the thirtieth day" are 30 day), "a year" as one
@@ -172,7 +189,7 @@ def normalise_numbers(text: str) -> str:
     text = _THOUSANDS.sub("", text)
     text = _DIGIT_ORDINAL.sub(r"\1", text)
     text = _number_words(text)
-    text = _ARTICLE.sub("1", text)
+    text = _ARTICLE.sub(lambda match: _one_unit(match, text), text)
     return _MULTIPLIER_WORDS.sub(lambda m: f"{_MULTIPLIER_VALUES[m.group(1)]} times", text)
 
 

@@ -58,9 +58,26 @@ SECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
 _SEC_WORD = re.compile(r"\bsec(?:tion)?\b\.?", re.IGNORECASE)
 # Links come only from `source_url`: model text with a URL, a markdown link or HTML is
 # dropped whole, as a statement carrying its own link did not come from the sources.
+# It is matched against the NFKC form of the text, so full-width look-alikes are caught.
+# "data:" and "file:" count only when a non-space follows ("data:text/html", "file:///"),
+# so ordinary prose such as "personal data: name" is not dropped. A bare domain ends in
+# one of the common TLDs below written all in lower or all in upper case, not followed
+# by a longer word ("Cal.Gov.Code"). Citation abbreviations such as
+# "Cal.Gov. Code", "Cal.Gov.Code" and "Tex.Gov't Code" capitalise only the first letter.
+LINK_TLDS = ("com", "org", "net", "gov", "edu", "us", "io", "info", "law")
+_TLD = "(?-i:" + "|".join([*LINK_TLDS, *(tld.upper() for tld in LINK_TLDS)]) + ")"
 LINK_OR_MARKUP = re.compile(
-    r"https?:|\bwww\.|javascript:|\[[^\]]*\]\([^)]*\)|<\s*/?\s*[a-z][^>]*>", re.IGNORECASE
+    r"https?:|\bwww\.|javascript:|vbscript:|\bmailto:|\bdata:(?=\S)|\bfile:(?=\S)"
+    r"|//[a-z0-9]"
+    r"|\b[a-z0-9][a-z0-9-]*\." + _TLD + r"\b(?!\.[a-z]{3,})"
+    r"|\[[^\]]*\]\([^)]*\)|<\s*/?\s*[a-z][^>]*>",
+    re.IGNORECASE,
 )
+
+
+def has_link_or_markup(text: str) -> bool:
+    """Whether the text, in NFKC form, holds a link, a bare domain, markdown or HTML."""
+    return LINK_OR_MARKUP.search(unicodedata.normalize("NFKC", text)) is not None
 
 
 @dataclass(frozen=True)
@@ -236,7 +253,7 @@ def _check_point(item: object, results: Sequence[SearchResult]) -> Point | None:
     indexes = _source_indexes(item.get("sources"), len(results))
     if indexes is None:
         return None
-    if LINK_OR_MARKUP.search(text):
+    if has_link_or_markup(text):
         return None
     source_texts = [source_text(results[i]) for i in indexes]
     if not citations_agree(text, [results[i].citation for i in indexes], source_texts):

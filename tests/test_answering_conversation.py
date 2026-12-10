@@ -15,8 +15,15 @@ from fixtures.answering import (
     make_answerer,
     point,
 )
-from lawyer_bot.answering import Answerer, Conversation, LlmError, make_answer_fn
-from lawyer_bot.answering.conversation import STATE_QUESTION
+from lawyer_bot.answering import (
+    Answerer,
+    Conversation,
+    Jurisdiction,
+    LlmError,
+    jurisdiction,
+    make_answer_fn,
+)
+from lawyer_bot.answering.conversation import STATE_QUESTION, ConversationState
 from lawyer_bot.answering.intake import GENERIC_INTAKE_QUESTIONS, INTAKE_QUESTIONS
 from lawyer_bot.embedding import EmbeddingSetupError
 from lawyer_bot.retrieval import QueryError
@@ -247,10 +254,15 @@ def test_nul_in_intake_replies_is_a_query_error_decline():
     assert "can't be searched" in reply.text and provider.calls == []
 
 
-def test_error_during_intake_does_not_leave_it_pending():
-    conv, _, _ = conversation(RuntimeError("boom"))
+def test_error_during_intake_keeps_it_pending_for_a_retry():
+    # Milestone 7 fix round 1 (UX): an error decline keeps the pending Intake, so the
+    # replies can be sent again (this reverses the Milestone 6 behaviour).
+    conv, _, _ = conversation(RuntimeError("boom"), ASSESSMENT)
     conv.send(SITUATION)
-    conv.send("Last week.")
+    assert conv.send("Last week.").answer.decline_reason == "error"
+    assert conv.intake_pending
+    reply = conv.send("Last week.")
+    assert reply.answer.kind == "issue_assessment" and not reply.declined
     assert not conv.intake_pending
 
 
@@ -331,3 +343,84 @@ def test_answer_fn_reraises_errors_for_the_runner():
 def test_other_replies_before_a_state_still_ask_for_it(text):
     conv, _, _ = conversation(state=None)
     assert conv.send(text).text.endswith(STATE_QUESTION)
+
+
+# --- Milestone 7 AC10, AC11: from_state and export_state ---
+
+
+def resumed(pending, state="GA", *replies):
+    answerer, search, provider = make_answerer(*(replies or (ASSESSMENT,)))
+    place = jurisdiction(state) if state else None
+    saved = ConversationState(state=place, pending_situation=pending)
+    return Conversation.from_state(answerer, saved), search, provider
+
+
+def test_export_and_from_state_round_trip():
+    conv, _, _ = conversation(ASSESSMENT)
+    conv.send(SITUATION)
+    saved = conv.export_state()
+    assert saved == ConversationState(state=jurisdiction("GA"), pending_situation=SITUATION)
+    again, search, provider = resumed(saved.pending_situation)
+    assert again.state == conv.state and again.intake_pending
+    reply = again.send("Last month; there is a lease.")
+    assert reply.answer.kind == "issue_assessment"
+    assert again.export_state() == ConversationState(jurisdiction("GA"), None)
+
+
+def test_from_state_rebuilds_the_intake_questions_on_the_server():
+    conv, _, provider = resumed(SITUATION)
+    conv.send("It was in May.")
+    prompt = provider.calls[0]["messages"][0].content
+    for question in INTAKE_QUESTIONS["landlord_tenant"]:
+        assert question in prompt
+
+
+def test_from_state_matches_a_live_conversation():
+    live, _, live_provider = conversation(ASSESSMENT)
+    live.send(SITUATION)
+    live.send("It was in May.")
+    resumed_conv, _, resumed_provider = resumed(SITUATION)
+    resumed_conv.send("It was in May.")
+    assert live_provider.calls == resumed_provider.calls
+
+
+@pytest.mark.parametrize(
+    "pending",
+    [
+        "x" * 1001,
+        "My landlord kept my deposit \x00 and more.",
+        "My landlord kept my deposit \ud800 and more.",
+        "How long does a landlord have to return a security deposit?",
+        "I was arrested for shoplifting after my landlord kept my deposit.",
+        "",
+        "   ",
+        None,
+        42,
+    ],
+)
+def test_bad_pending_situations_are_discarded(pending):
+    conv, _, _ = resumed(pending)
+    assert conv.state.code == "GA"
+    assert not conv.intake_pending
+    assert conv.export_state().pending_situation is None
+
+
+def test_pending_situation_without_a_state_is_discarded():
+    conv, _, _ = resumed(SITUATION, state=None)
+    assert conv.state is None and not conv.intake_pending
+
+
+def test_from_state_rebuilds_the_jurisdiction_from_its_code():
+    forged = Jurisdiction(code="OH", name="Georgia", covered=True)
+    answerer, _, _ = make_answerer()
+    conv = Conversation.from_state(answerer, ConversationState(state=forged))
+    assert conv.state == jurisdiction("OH") and conv.state.covered is False
+    unknown = Jurisdiction(code="ZZ", name="Nowhere", covered=True)
+    conv = Conversation.from_state(answerer, ConversationState(state=unknown))
+    assert conv.state is None
+
+
+def test_conversation_state_holds_only_the_state_and_the_pending_situation():
+    from dataclasses import fields
+
+    assert [f.name for f in fields(ConversationState)] == ["state", "pending_situation"]

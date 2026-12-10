@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Lawyer Bot: Legal Information chat</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="site-header">
+  <h1 class="site-title">Lawyer Bot</h1>
+  <section class="disclaimers" aria-label="Important notices">
+    <div class="notices-full">
+      <p><strong>${disclaimer_info}</strong> ${disclaimer_info_detail}</p>
+      <p>${disclaimer_reversal}</p>
+      <p>${disclaimer_privacy}</p>
+    </div>
+    <div class="notices-short">
+      <p><strong>${disclaimer_info}</strong> ${short_reversal} ${short_privacy}</p>
+      <details>
+        <summary>${full_notices_summary}</summary>
+        <div class="notices-more">
+          <p>${disclaimer_info_detail}</p>
+          <p>${disclaimer_reversal}</p>
+          <p>${disclaimer_privacy}</p>
+        </div>
+      </details>
+    </div>
+  </section>
+</header>
+<main class="chat">
+  <div id="health-banner" class="banner" role="alert" hidden></div>
+  <div class="controls">
+    <label for="state-select">Your state</label>
+    <select id="state-select" name="state" aria-describedby="state-hint">
+${state_options}
+    </select>
+    <button type="button" id="use-state" disabled>Use this state</button>
+    <button type="button" id="new-conversation" class="secondary">New conversation</button>
+  </div>
+  <p id="state-hint" class="hint" aria-live="polite"></p>
+  <div id="chat-log" class="chat-log" role="log" aria-live="polite" aria-label="Conversation" tabindex="0">
+    <p class="log-hint">Choose your state above and press &ldquo;Use this state&rdquo; to start. Then ask a question, such as how long a landlord has to return a security deposit, or describe your situation.</p>
+  </div>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <form id="chat-form" class="composer" action="/api/chat" method="post">
+    <label for="message">Your message</label>
+    <textarea id="message" name="message" rows="3" aria-describedby="message-hint message-count" disabled></textarea>
+    <div class="composer-notes">
+      <p id="message-hint" class="hint">Enter sends, Shift+Enter starts a new line.</p>
+      <p id="message-count" class="hint count">0 / 1,000 characters</p>
+    </div>
+    <div class="actions">
+      <button type="submit" id="send" disabled>Send</button>
+      <button type="button" id="skip" class="secondary" hidden>Skip the follow-up questions</button>
+    </div>
+  </form>
+  <noscript><p class="banner">The chat needs JavaScript. The notices above still apply.</p></noscript>
+</main>
+</body>
+</html>
