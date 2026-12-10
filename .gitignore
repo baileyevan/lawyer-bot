@@ -1,0 +1,15 @@
+# Local secrets
+.env
+.env.*
+!.env.example
+
+# Downloaded and processed legal data (rebuilt by scripts, see docs/BRIEF.md R7)
+data/
+
+# Code Factory run files
+.factory/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
