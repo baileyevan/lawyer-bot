@@ -49,9 +49,10 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra -m 'not network and not embed_model'"
+addopts = "-ra -m 'not network and not embed_model and not llm'"
 markers = [
     "db: needs the Postgres database at DATABASE_URL (skipped when unreachable)",
     "network: reads the real archive.org metadata or CourtListener bucket listing (deselected by default; run with -m network)",
     "embed_model: loads the real embedding model (deselected by default; needs the embed extra)",
+    "llm: calls the real answering model through Ollama (deselected by default; run with -m llm)",
 ]

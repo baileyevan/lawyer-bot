@@ -40,8 +40,9 @@ def test_different_after_normalising(a, b):
 
 
 def test_exact_form():
-    assert normalise_citation("O.C.G.A. § 44-7-34") == "ocga§44-7-34"
-    assert normalise_citation("Cal. Civ. Code § 1950.5") == "calcivcode§1950.5"
+    # Milestone 6 AC27: `§` is dropped, so "O.C.G.A. 44-7-34" gives the same key.
+    assert normalise_citation("O.C.G.A. § 44-7-34") == "ocga44-7-34"
+    assert normalise_citation("Cal. Civ. Code § 1950.5") == "calcivcode1950.5"
     assert normalise_citation("13 Cal. 3d 804") == "13cal3d804"
     assert normalise_citation("ＯＣＧＡ") == "ocga"  # fullwidth letters fold under NFKC
 
@@ -124,3 +125,47 @@ def test_load_corpus_index_reads_one_query():
     assert index.lookup("opinion", "532 P.2d 1226").authority_id == 2
     assert index.status("opinion", "1 Ga. 1") == "overruled"
     assert len(index) == 4
+
+
+# --- Milestone 6 AC27: more citation forms give the same key ---
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        "O.C.G.A. 44-7-34",
+        "OCGA §44\u20137\u201334",  # en dashes
+        "OCGA §44\u20147\u201434",  # em dashes
+        "O.C.G.A. § 44\u20117\u201134",  # non-breaking hyphens
+        "Ga. Code Ann. § 44-7-34",
+        "Ga. Code Ann. 44-7-34",
+    ],
+)
+def test_georgia_forms(variant):
+    assert normalise_citation(variant) == normalise_citation("O.C.G.A. § 44-7-34")
+
+
+@pytest.mark.parametrize("variant", ["15 USC 1692g", "15 U.S.C. 1692g", "15 u.s.c. §1692g"])
+def test_us_code_forms(variant):
+    assert normalise_citation(variant) == normalise_citation("15 U.S.C. § 1692g")
+
+
+def test_code_ann_is_read_as_code():
+    assert normalise_citation("Tex. Prop. Code Ann. § 92.103") == normalise_citation(
+        "Tex. Prop. Code § 92.103"
+    )
+
+
+def test_decimal_points_still_matter():
+    assert normalise_citation("Cal. Civ. Code § 1950.5") != normalise_citation(
+        "Cal. Civ. Code § 19505"
+    )
+    assert normalise_citation("Tex. Prop. Code § 92.103") != normalise_citation(
+        "Tex. Prop. Code § 92103"
+    )
+
+
+def test_corpus_index_finds_the_new_forms():
+    index = corpus((1, "statute", "O.C.G.A. § 44-7-34"), (2, "statute", "15 U.S.C. § 1692g"))
+    assert index.lookup("statute", "Ga. Code Ann. § 44-7-34").authority_id == 1
+    assert index.lookup("statute", "15 USC 1692g").authority_id == 2

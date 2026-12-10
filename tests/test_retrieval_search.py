@@ -3,6 +3,7 @@
 import dataclasses
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import date
 
 import pytest
@@ -35,6 +36,18 @@ class FakeStore:
     def __init__(self, citation=(), keyword=(), vector=()):
         self.rows = {"citation": list(citation), "keyword": list(keyword), "vector": list(vector)}
         self.calls = []
+        self.in_timeout = False
+        self.timeouts = []  # (ms, store calls made inside the block)
+
+    @contextmanager
+    def statement_timeout(self, conn, ms):
+        start = len(self.calls)
+        self.in_timeout = True
+        try:
+            yield
+        finally:
+            self.in_timeout = False
+            self.timeouts.append((ms, [call[0] for call in self.calls[start:]]))
 
     def citation_pieces(self, conn, citations, state):
         self.calls.append(("citation", citations, state))
@@ -54,6 +67,7 @@ def fake_store(monkeypatch):
     store = FakeStore(keyword=[candidate(1), candidate(2)], vector=[candidate(2)])
     for name in ("citation_pieces", "keyword_candidates", "vector_candidates"):
         monkeypatch.setattr(core.store, name, getattr(store, name))
+    monkeypatch.setattr(core.store, "statement_timeout", store.statement_timeout)
     return store
 
 
@@ -211,3 +225,82 @@ def test_cli_help_imports_no_model_library():
     )
     assert "usage:" in result.stdout
     assert result.stderr.strip() == "[]"
+
+
+# --- Milestone 6 AC28, AC29: unsupported characters and the statement timeout ---
+
+
+@pytest.mark.parametrize("query", ["deposit\x00", "deposit \ud800", "\udfff"])
+def test_nul_and_lone_surrogates_are_rejected_before_db_and_embedding(fake_store, query):
+    embedder = FakeEmbedder()
+    with pytest.raises(QueryError, match="unsupported characters") as exc_info:
+        search(CONN, query, state="GA", embedder=embedder)
+    assert "deposit" not in str(exc_info.value)
+    assert fake_store.calls == [] and embedder.embedded == []
+
+
+def test_all_three_store_calls_run_inside_one_statement_timeout(fake_store):
+    search(CONN, "O.C.G.A. § 44-7-34 deposit", state="GA", embedder=FakeEmbedder())
+    assert fake_store.timeouts == [
+        (core.DEFAULT_STATEMENT_TIMEOUT_MS, ["citation", "keyword", "vector"])
+    ]
+
+
+def test_search_passes_the_timeout(fake_store):
+    search(CONN, "deposit", state="GA", embedder=FakeEmbedder(), statement_timeout_ms=1234)
+    assert fake_store.timeouts[0][0] == 1234
+
+
+def test_embedding_happens_before_the_transaction(fake_store):
+    seen = []
+
+    class Recording(FakeEmbedder):
+        def embed(self, texts):
+            seen.append(fake_store.in_timeout)
+            return super().embed(texts)
+
+    search(CONN, "deposit", state="GA", embedder=Recording())
+    assert seen == [False]
+
+
+def test_retriever_passes_the_setting(fake_store, monkeypatch):
+    monkeypatch.setenv("SEARCH_STATEMENT_TIMEOUT_MS", "777")
+    retriever = Retriever(Settings(_env_file=None), embedder_factory=lambda s: FakeEmbedder())
+    retriever.search(CONN, "deposit", state="GA")
+    assert fake_store.timeouts[0][0] == 777
+
+
+class RecordingConn:
+    """Enough of a psycopg connection for `store.statement_timeout`."""
+
+    def __init__(self):
+        self.log = []
+
+    @contextmanager
+    def transaction(self):
+        self.log.append("begin")
+        yield
+        self.log.append("commit")
+
+    def execute(self, sql, params=None):
+        self.log.append(sql)
+
+
+def test_statement_timeout_sets_local_inside_a_transaction():
+    from lawyer_bot.retrieval import store
+
+    conn = RecordingConn()
+    with store.statement_timeout(conn, 2500):
+        conn.log.append("work")
+    assert conn.log == ["begin", "SET LOCAL statement_timeout = 2500", "work", "commit"]
+
+
+@pytest.mark.parametrize("ms", [0, -5, True, 1.5, "100"])
+def test_statement_timeout_rejects_bad_values(ms):
+    from lawyer_bot.retrieval import store
+
+    conn = RecordingConn()
+    with pytest.raises(ValueError):
+        with store.statement_timeout(conn, ms):
+            pass
+    assert conn.log == []

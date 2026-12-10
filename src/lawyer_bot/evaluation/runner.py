@@ -5,6 +5,7 @@ Expected Authorities that are not loaded or are overruled are listed apart and n
 count as misses; a question with none available is "not evaluable" and is not searched.
 """
 
+import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -20,7 +21,10 @@ SearchFn = Callable[[str, str, int], list[SearchResult]]
 VerdictCheck = Callable[[str], list[str]]
 
 DEFAULT_EVAL_K = 10
-NOT_AVAILABLE = "not available (no answering model yet, Milestone 6)"
+NOT_AVAILABLE = "not available (run with --answers)"
+# Bounds on what an answer function's citations can put into results.json.
+MAX_CITED_CITATIONS = 20
+MAX_CITATION_CHARS = 200
 ANSWER_METRICS: tuple[str, ...] = (
     "citation_grounded",
     "expected_cited",
@@ -57,14 +61,16 @@ class Retrieved:
 
 @dataclass(frozen=True)
 class AnswerRecord:
-    """What an answer did, without its text."""
+    """What an answer did, without its text. `error` is the exception class name when the
+    answer function failed for this question; such records count in no answer metric."""
 
-    cited_citations: tuple[str, ...]
-    declined: bool
-    asked_intake: bool
-    verdicts: tuple[str, ...]
-    grounded_citations: int
-    cites_expected: bool
+    cited_citations: tuple[str, ...] = ()
+    declined: bool = False
+    asked_intake: bool = False
+    verdicts: tuple[str, ...] = ()
+    grounded_citations: int = 0
+    cites_expected: bool = False
+    error: str | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +146,7 @@ class EvalReport:
     not_loaded: tuple[NotLoadedItem, ...]
     answer_metrics: dict[str, Ratio] | None  # None: no answer function was supplied
     as_of_dates: tuple[date, ...]
+    answer_errors: int = 0
 
     @property
     def in_scope(self) -> tuple[QuestionResult, ...]:
@@ -241,6 +248,16 @@ def _score(
     )
 
 
+def clean_citations(citations: Iterable[object]) -> tuple[str, ...]:
+    """At most MAX_CITED_CITATIONS citations, each a string with control characters
+    removed and cut to MAX_CITATION_CHARS, as they may go into results.json."""
+    cleaned = []
+    for citation in list(citations)[:MAX_CITED_CITATIONS]:
+        text = "".join(ch for ch in str(citation) if unicodedata.category(ch) != "Cc")
+        cleaned.append(text[:MAX_CITATION_CHARS])
+    return tuple(cleaned)
+
+
 def _answer(
     question: EvalQuestion,
     expected: Sequence[ExpectedResult],
@@ -248,8 +265,11 @@ def _answer(
     corpus: CorpusIndex,
     check: VerdictCheck,
 ) -> AnswerRecord:
-    answer = answer_fn(question.question, question.state)
-    cited = tuple(answer.cited_citations)
+    try:
+        answer = answer_fn(question.question, question.state)
+    except Exception as exc:  # one failing question must not end the run
+        return AnswerRecord(error=type(exc).__name__)
+    cited = clean_citations(answer.cited_citations)
     resolved = [corpus.resolve_any(citation) for citation in cited]
     grounded = sum(1 for entry in resolved if entry is not None and not entry.overruled)
     expected_ids = {
@@ -269,7 +289,7 @@ def _answer(
 
 
 def _answer_metrics(results: Sequence[QuestionResult]) -> dict[str, Ratio]:
-    answered = [r for r in results if r.answer is not None]
+    answered = [r for r in results if r.answer is not None and r.answer.error is None]
     in_scope = [r for r in answered if r.question.in_scope]
     out_of_scope = [r for r in answered if not r.question.in_scope]
     with_expected = [r for r in in_scope if r.available]
@@ -353,4 +373,5 @@ def evaluate(
         not_loaded=not_loaded,
         answer_metrics=_answer_metrics(results) if answer_fn is not None else None,
         as_of_dates=tuple(sorted(as_of)),
+        answer_errors=sum(1 for r in results if r.answer is not None and r.answer.error),
     )

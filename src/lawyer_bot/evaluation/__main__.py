@@ -2,7 +2,7 @@
 
     python -m lawyer_bot.evaluation validate [--file PATH]
     python -m lawyer_bot.evaluation run [--k 10] [--state GA|CA|TX] [--file PATH]
-                                        [--out DIR] [--no-save]
+                                        [--out DIR] [--no-save] [--answers]
 
 `validate` checks the question set and prints its counts and every `needs_review` item.
 It runs offline: no database, no model.
@@ -12,6 +12,11 @@ reports hit@1, hit@5, hit@k, recall@k and MRR. Expected Authorities not in the C
 are listed as "not loaded" and are not counted as misses. Results are saved to
 DATA_DIR/eval/<UTC yyyymmdd-HHMMSS>/ (git-ignored) unless --no-save is given.
 `run` needs the database and the embedding model: uv sync --extra embed
+
+With --answers, `run` also answers every question with the answering model from the
+settings (LLM_PROVIDER) and reports the answer metrics; without it they are "not
+available". A question whose answer fails is counted under "answer errors" and the run
+goes on.
 
 Exit codes: 0 ok (whatever the scores); 1 database unreachable or a query failure;
 2 bad arguments, question set or settings, missing `embed` extra, an embedding model whose
@@ -30,6 +35,7 @@ from pathlib import Path
 import psycopg
 from pydantic import ValidationError
 
+from lawyer_bot.answering import Answerer, ChatProvider, get_provider, make_answer_fn
 from lawyer_bot.config import Settings
 from lawyer_bot.db import DatabaseError, _safe_reason, _settings_error, connect, describe_target
 from lawyer_bot.embedding import Embedder, EmbeddingSetupError, get_embedder, require_extra
@@ -90,6 +96,11 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--file", type=Path, help=file_help)
     run.add_argument("--out", type=Path, help="folder for saved results (default: DATA_DIR/eval)")
     run.add_argument("--no-save", action="store_true", help="print the report only")
+    run.add_argument(
+        "--answers",
+        action="store_true",
+        help="also answer every question with the answering model and report answer metrics",
+    )
     return parser
 
 
@@ -165,6 +176,7 @@ def _evaluate(
     settings: Settings,
     questions: list[EvalQuestion],
     embedder_factory: Callable[[Settings], Embedder] | None,
+    provider: ChatProvider | None = None,
 ) -> EvalReport:
     if embedder_factory is None:
         require_extra()  # before connecting, so a missing extra fails fast
@@ -173,14 +185,16 @@ def _evaluate(
     with connect(settings) as conn:
         conn.read_only = True
         retriever = Retriever(settings, embedder_factory=embedder_factory)
+
+        def search_fn(query, state, k):
+            return retriever.search(conn, query, state=state, k=k)
+
+        answer_fn = None
+        if provider is not None:
+            answer_fn = make_answer_fn(Answerer(search_fn, provider))
         try:
             corpus = load_corpus_index(conn)
-            return evaluate(
-                questions,
-                lambda query, state, k: retriever.search(conn, query, state=state, k=k),
-                corpus,
-                k=args.k,
-            )
+            return evaluate(questions, search_fn, corpus, k=args.k, answer_fn=answer_fn)
         except psycopg.errors.UndefinedTable as exc:
             raise DatabaseError(
                 f"the database at {target} has no Corpus tables or retrieval view; {INIT_HINT}"
@@ -197,16 +211,29 @@ def _use_replacement_on_unencodable_output() -> None:
         reconfigure(errors="replace")
 
 
-def _run(args: argparse.Namespace, embedder_factory: Callable[[Settings], Embedder] | None) -> int:
+def _run(
+    args: argparse.Namespace,
+    embedder_factory: Callable[[Settings], Embedder] | None,
+    provider: ChatProvider | None,
+) -> int:
     started = datetime.now(UTC)
     questions = load_question_set(args.file)
     if args.state:
         questions = [q for q in questions if q.state == args.state]
-    settings = Settings()
-    report = _evaluate(args, settings, questions, embedder_factory)
+    settings = Settings()  # a missing ANTHROPIC_API_KEY fails here, before connecting
+    owned = None
+    if args.answers and provider is None:
+        provider = owned = get_provider(settings)
+    try:
+        report = _evaluate(
+            args, settings, questions, embedder_factory, provider if args.answers else None
+        )
+    finally:
+        if owned is not None:
+            owned.close()
     info = RunInfo(
         started_at=started,
-        question_file=str(args.file) if args.file is not None else QUESTION_SET_NAME,
+        question_file=args.file.name if args.file is not None else QUESTION_SET_NAME,
         state_filter=args.state,
         git_commit=_git_commit(),
     )
@@ -228,8 +255,10 @@ def main(
     argv: list[str] | None = None,
     *,
     embedder_factory: Callable[[Settings], Embedder] | None = None,
+    provider: ChatProvider | None = None,
 ) -> int:
-    """Run the CLI. `embedder_factory` lets tests replace the model."""
+    """Run the CLI. `embedder_factory` and `provider` let tests replace the embedding
+    model and the answering model."""
     args = _parser().parse_args(argv)
     try:
         if args.command == "validate":
@@ -237,7 +266,7 @@ def main(
             _use_replacement_on_unencodable_output()
             print(text)
             return 0
-        return _run(args, embedder_factory)
+        return _run(args, embedder_factory, provider)
     except QuestionSetError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

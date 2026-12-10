@@ -264,3 +264,63 @@ def test_empty_groups_show_n_a_in_the_report(index):
 def test_as_of_dates_come_from_the_results(questions, search, index):
     report = evaluate(questions, search, index)
     assert [d.isoformat() for d in report.as_of_dates] == ["2022-11-01"]
+
+
+# --- Milestone 6 AC32, AC33: answer errors and the citation cap ---
+
+
+def test_a_failing_answer_fn_is_recorded_per_question(index):
+    from lawyer_bot.evaluation import EvalAnswer, to_json, to_markdown
+
+    questions = [
+        question("GA-LT-01", expected(GA_DEPOSIT)),
+        question("GA-LT-02", expected(GA_REMEDIES)),
+        question("GA-OOS-01", question_type="out_of_scope"),
+    ]
+
+    def answer_fn(text, state):
+        if text == "question GA-LT-02":
+            raise ConnectionError("model down at SECRET-HOST")
+        if text == "question GA-OOS-01":
+            return EvalAnswer("Outside what I cover.", [], declined=True)
+        return EvalAnswer("Answer.", [GA_DEPOSIT])
+
+    report = evaluate(questions, FakeSearch(), index, answer_fn=answer_fn)
+    records = {r.question.id: r.answer for r in report.results}
+    assert records["GA-LT-02"].error == "ConnectionError"
+    assert records["GA-LT-01"].error is None
+    assert report.answer_errors == 1
+    metrics = {name: (r.numerator, r.denominator) for name, r in report.answer_metrics.items()}
+    assert metrics["no_verdict_rate"] == (2, 2)
+    assert metrics["false_decline_rate"] == (0, 1)
+    assert metrics["decline_accuracy"] == (1, 1)
+    assert metrics["expected_cited"] == (1, 1)
+    assert metrics["citation_grounded"] == (1, 1)
+    text = format_report(report)
+    assert "answer errors: 1" in text and "GA-LT-02  ConnectionError" in text
+    assert "SECRET-HOST" not in text
+    data = to_json(report)
+    assert data["answer_errors"] == 1
+    lt02 = next(q for q in data["questions"] if q["id"] == "GA-LT-02")
+    assert lt02["answer"]["error"] == "ConnectionError"
+    assert "Answer errors: 1" in to_markdown(report)
+
+
+def test_cited_citations_are_capped_and_cleaned(index):
+    from lawyer_bot.evaluation import EvalAnswer, to_json
+
+    long = ["\x1b[31m" + "x" * 1000 + "\x00" for _ in range(50)]
+    q = question("GA-LT-01", expected(GA_DEPOSIT))
+    report = evaluate([q], FakeSearch(), index, answer_fn=lambda t, s: EvalAnswer("a", long))
+    cited = report.results[0].answer.cited_citations
+    assert len(cited) == 20
+    assert all(len(c) == 200 for c in cited)
+    assert all("\x1b" not in c and "\x00" not in c for c in cited)
+    saved = to_json(report)["questions"][0]["answer"]["cited_citations"]
+    assert saved == list(cited)
+
+
+def test_no_answer_errors_line_without_answers(index):
+    report = evaluate([question("GA-LT-01", expected(GA_DEPOSIT))], FakeSearch(), index)
+    assert "answer errors" not in format_report(report)
+    assert NOT_AVAILABLE == "not available (run with --answers)"

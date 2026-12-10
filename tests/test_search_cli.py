@@ -245,3 +245,14 @@ def test_query_failure_exits_1_with_password_redacted(env, fake_db, monkeypatch,
     err = capsys.readouterr().err
     assert err.startswith(f"error: search failed at 127.0.0.1:{env}: ")
     assert DB_PASSWORD not in err and "more" not in err and err.count("\n") == 1
+
+
+# --- Milestone 6 AC28 ---
+
+
+@pytest.mark.parametrize("query", ["deposit\x00", "deposit \ud800"])
+def test_unsupported_characters_exit_2_before_connecting(env, fake_db, query, capsys):
+    assert run([query, "--state", "GA"]) == 2
+    err = capsys.readouterr().err
+    assert err == "error: the query contains unsupported characters\n"
+    assert "connected" not in fake_db

@@ -126,3 +126,17 @@ def test_find_ga_is_unchanged_for_opinion_text():
     # Bare numbers still do not count in Opinion text (Milestone 3 rule (a)).
     assert find_ga("Code § 44-7-34 and 44-7-35 alone") == set()
     assert find_ga("See OCGA § 9-11-67.1.") == {"O.C.G.A. § 9-11-67.1"}
+
+
+# --- Milestone 6 AC28: NUL and lone surrogates ---
+
+
+@pytest.mark.parametrize("query", ["jane doe\x00", "jane \ud800 doe", "jane \udfff"])
+def test_nul_and_lone_surrogate_are_rejected_without_echo(query):
+    with pytest.raises(QueryError, match="unsupported characters") as exc_info:
+        validate(query, "GA", 10)
+    assert "jane" not in str(exc_info.value)
+
+
+def test_paired_astral_characters_are_accepted():
+    assert validate("deposit \U0001f600 §", "GA", 10)[0] == "deposit \U0001f600 §"

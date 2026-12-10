@@ -20,6 +20,7 @@ from lawyer_bot.retrieval.models import SearchResult
 from lawyer_bot.retrieval.query import citation_candidates, validate
 
 DEFAULT_K = 10
+DEFAULT_STATEMENT_TIMEOUT_MS = 10_000
 
 
 def embed_query(embedder: Embedder, query: str) -> list[float]:
@@ -38,6 +39,7 @@ def search(
     k: int = DEFAULT_K,
     embedder: Embedder,
     reference_year: int | None = None,
+    statement_timeout_ms: int = DEFAULT_STATEMENT_TIMEOUT_MS,
 ) -> list[SearchResult]:
     """The best k pieces for the query, best first, within the Jurisdiction filter.
 
@@ -45,14 +47,17 @@ def search(
     and Regulations only. Raises QueryError for bad input before touching the database or
     the model, and EmbeddingSetupError if the embedder's dimension does not fit the
     database. `reference_year` (default: this year) is the year recency is measured from.
+    The SQL runs in one transaction limited to `statement_timeout_ms` per statement; a
+    timeout raises `psycopg.errors.QueryCanceled`.
     """
     query, state, k = validate(query, state, k)
     check_dimension(embedder)
     pool = pool_size(k)
-    citation_rows = store.citation_pieces(conn, citation_candidates(query), state)
-    keyword_rows = store.keyword_candidates(conn, query, state, pool)
-    vector = embed_query(embedder, query)
-    vector_rows = store.vector_candidates(conn, vector, state, pool)
+    vector = embed_query(embedder, query)  # before the transaction opens
+    with store.statement_timeout(conn, statement_timeout_ms):
+        citation_rows = store.citation_pieces(conn, citation_candidates(query), state)
+        keyword_rows = store.keyword_candidates(conn, query, state, pool)
+        vector_rows = store.vector_candidates(conn, vector, state, pool)
     year = date.today().year if reference_year is None else reference_year
     return rank(citation_rows, keyword_rows, vector_rows, k, year)
 
@@ -101,4 +106,5 @@ class Retriever:
             k=k,
             embedder=self.embedder(),
             reference_year=reference_year,
+            statement_timeout_ms=self.settings.search_statement_timeout_ms,
         )

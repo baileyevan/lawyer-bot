@@ -31,8 +31,14 @@ uv run python -m lawyer_bot.db init
 
 The model that writes answers is a setting (brief R6). In `.env`:
 
-- `LLM_PROVIDER=ollama` (default): a local Ollama model, set by `OLLAMA_MODEL`.
-- `LLM_PROVIDER=anthropic`: Claude Haiku (`ANTHROPIC_MODEL`). This needs `ANTHROPIC_API_KEY`.
+- `LLM_PROVIDER=ollama` (default): a local Ollama model, set by `OLLAMA_MODEL` (default
+  `qwen2:7b`). For steadier JSON output, the optional upgrade `qwen2.5:7b` also fits a 12 GB GPU:
+  run `ollama pull qwen2.5:7b` and set `OLLAMA_MODEL=qwen2.5:7b`. `OLLAMA_NUM_CTX` (default 8192)
+  is the context window; Ollama's smaller default would silently cut the retrieved sources.
+- `LLM_PROVIDER=anthropic`: Claude Haiku (`ANTHROPIC_MODEL`). This needs an `ANTHROPIC_API_KEY`
+  that you create yourself in the Anthropic console and put only in `.env`. With this provider,
+  your messages are sent to Anthropic's API to be answered.
+- `LLM_TIMEOUT_SECONDS` (default 120) is how long one answer may take.
 
 ## Ingesting Georgia Statutes
 
@@ -187,6 +193,69 @@ start of the piece text and its source URL. `[citation match]` marks pieces of a
 - The Python API for later milestones is `lawyer_bot.retrieval.search` and `Retriever`. Query
   text is never logged or stored (R5).
 
+## Asking questions
+
+Try the bot in a terminal (needs the database, the `embed` extra and the answering model; with
+Ollama, start it and pull the model first):
+
+```bash
+docker compose up -d db
+ollama pull qwen2:7b
+uv run --extra embed python -m lawyer_bot.chat
+```
+
+It asks which state you are in, then takes questions. Commands: `/state <name or code>` changes
+the state, `/skip` skips the follow-up questions, `/new` starts over, `/help` lists the commands
+and `/quit` (or Ctrl+C) ends the chat. Nothing is saved or logged (R5): the conversation exists
+only while the program runs. Don't type names, account numbers or other personal details.
+
+- **Direct answers (R21):** a question about what the law says ("What is Georgia's deadline to
+  return a security deposit?") is answered straight away.
+- **Intake (R20):** a message describing your own situation ("My landlord kept my deposit...")
+  gets 2-4 follow-up questions first, then an **Issue Assessment**: elements of the likely claim,
+  deadlines, factors that can make it stronger or weaker, and where to get help. It contains no
+  verdict (ADR 0001). The follow-up questions are fixed per Practice Area, not written by the model.
+- **Out of scope:** criminal law, traffic tickets, family law, niche areas (tax, patents,
+  immigration...) and city or county ordinances get a plain decline with a Referral.
+- **Uncovered states (R19):** for a state that is not a Covered State, only federal Authorities
+  are searched and answers start with "General, may differ in your state:". No federal
+  Authorities are loaded yet, so these questions decline for now.
+
+How the answer is kept to Legal Information (R1-R3):
+
+- The model sees only the retrieved pieces, numbered S1..Sn, and must return JSON whose every
+  statement points at those ids. The answer text, citations and links are then written by code
+  from the retrieved data, so every citation shown is a retrieved Authority and every link is its
+  source. Each answer ends with "Law current as of <As-of Date>", a Referral and "This is Legal
+  Information, not Legal Advice."
+- **Cite or decline (R2):** a statement is dropped when it has no source id or an unknown one,
+  when a citation or section number in its text is not its own source's (a section number may
+  also appear in the source's text), or when it holds a link or HTML. It is also checked
+  against the text of the sources it cites: every duration, dollar amount and percentage in it
+  must appear there (number words, ordinals and "a year" count as numbers; "one month" never
+  supports "30 days"; "N dollars" and "double"/"three times" are checked too), and
+  it must share at least 2 content words and 30% of its content words with them. A deadline
+  must state a duration its source gives. If nothing survives, or retrieval finds nothing that
+  shares words with the question, or the model says the sources are insufficient, the bot says
+  it doesn't have Authorities that answer this and gives a Referral.
+- **Verdict check (R1):** statements with verdict phrases ("you should sue", "you'll probably
+  win"...) are dropped, and the finished text is checked again.
+- **Where this falls short:** before these grounding checks, the local model answered a
+  slip-and-fall question with "the statute of limitations for personal injury claims in
+  Georgia is generally 2 years", cited to O.C.G.A. § 10-1-393 (a deceptive-practices statute);
+  that statement is now dropped. What is still not caught: a statement on the same topic as
+  its source, sharing its words and numbers, that misstates what the source says (e.g. reversing
+  who must do what), and a correct number credited to the right source but to the wrong
+  event. Nor is an Authority that is stated accurately but does not apply to the question:
+  a slip-and-fall can get the 30-day demand-letter rule of O.C.G.A. § 10-1-399 (a consumer
+  protection rule), and "How long do I have to sue for a personal injury?" can get the
+  8-year construction rule of O.C.G.A. § 9-3-51 instead of the 2-year rule of § 9-3-33,
+  because the statement matches the text it cites. Retrieval quality decides this. The
+  checks are lexical, not a reading of the law. A larger model (`qwen2.5:7b`,
+  Claude Haiku) makes such errors less often. The verdict check is a phrase list, so a verdict
+  worded another way can get through. Routing is keyword-based, so an unusual wording can take
+  the wrong path; `/skip` and `/state` let you steer.
+
 ## Evaluating retrieval
 
 A reviewed question set (brief R25) lives in
@@ -218,11 +287,19 @@ uv run --extra embed python -m lawyer_bot.evaluation run --state GA
   Texas and federal Authority and every Opinion) is listed under "not loaded" and is not counted
   as a miss. A question with no expected Authority in the Corpus is "not evaluable" and is not
   searched; a group with nothing evaluated shows `n/a`. Overruled Opinions are listed the same way.
-- **Answer metrics:** citation grounding, citing an expected Authority, declining out-of-scope
-  questions, Intake, and no verdicts (R1) are computed once Milestone 6 supplies an answer
-  function. Until then they show as "not available".
-- **Saved results:** each run writes `results.json` (every question's statuses, ranks and
-  retrieved citations, no piece text) and `summary.md` (the tables, for the README) to
+- **Answer metrics:** add `--answers` to also answer every question with the answering model
+  and report citation grounding, citing an expected Authority, declining out-of-scope questions,
+  Intake, and no verdicts (R1). Each question is asked in a fresh conversation; when the bot asks
+  Intake, the run answers `/skip` and scores the Issue Assessment. A question whose answer fails
+  (e.g. the model is unreachable) is listed under "answer errors" and left out of the metrics;
+  the run goes on. Without `--answers` they show as "not available" and no model is needed.
+
+  ```bash
+  uv run --extra embed python -m lawyer_bot.evaluation run --state GA --answers
+  ```
+- **Saved results:** each run writes `results.json` (every question's statuses, ranks,
+  retrieved and cited citations, no piece or answer text, and only the question file's name)
+  and `summary.md` (the tables, for the README) to
   `DATA_DIR/eval/<UTC yyyymmdd-HHMMSS>/`, which git ignores. Use `--out DIR` to choose another
   folder or `--no-save` to only print.
 - **Review step:** citations outside the planner's checked pool, and the least certain ones in it,
@@ -237,11 +314,12 @@ uv run pytest -m db                              # database tests only (needs do
 uv run ruff check . && uv run ruff format --check .
 ```
 
-Two opt-in test groups are deselected by default:
+Three opt-in test groups are deselected by default:
 
 ```bash
 uv run pytest -m network                         # reads the real archive.org metadata and CourtListener bucket listing
 uv run --extra embed pytest -m embed_model       # loads the real embedding model (needs the embed extra)
+uv run pytest -m llm                             # one question through the real Ollama model (skips if Ollama is down)
 ```
 
 Retrieval tests: `tests/test_retrieval_query.py`, `test_retrieval_fusion.py`,
@@ -252,5 +330,11 @@ real `bge-m3` query end to end (`embed_model`, and the db running).
 Evaluation tests: `tests/test_eval_question_set.py`, `test_eval_citations.py`,
 `test_eval_runner.py`, `test_eval_answers.py` and `test_eval_cli.py` use fakes and run offline;
 `test_eval_corpus_db.py` reads the Corpus index SQL on a throwaway schema (`db`).
+
+Answering tests: `tests/test_answering_llm.py` (providers over `httpx.MockTransport`),
+`test_answering_route.py`, `test_answering_states.py`, `test_answering_answerer.py`,
+`test_answering_render.py`, `test_answering_conversation.py` and `test_chat_cli.py` use a fake
+provider and fake search and run offline; `test_answering_real.py` sends one question through the
+real Ollama model (`llm`).
 
 Legal data downloaded or built by the scripts goes in `data/`, which git ignores (brief R7).
