@@ -1,0 +1,1263 @@
+# Evaluation question set (docs/BRIEF.md R25, R26).
+#
+# One [[question]] table per question. Questions ask for Legal Information the way a
+# member of the public would (ADR 0001); nothing here is Legal Advice.
+#
+# Fields
+#   id             unique, e.g. "GA-PI-01": state, area code (PI personal_injury,
+#                  LT landlord_tenant, DC debt_consumer, EM employment, OOS out of scope),
+#                  two digits
+#   state          GA, CA or TX
+#   practice_area  personal_injury, landlord_tenant, debt_consumer or employment;
+#                  absent for out_of_scope questions
+#   question_type  direct (R21: answered directly, no Intake)
+#                  intake (R20: the answer depends on facts not given, so Intake first)
+#                  issue_assessment (R1: "should I sue?"; expected answer is an Issue
+#                  Assessment with no verdict)
+#                  out_of_scope (expected answer declines with a Referral)
+#   question       at most 1,000 characters (the retrieval limit)
+#   landmark       true when the question exists to catch a missing landmark Opinion
+#                  (ADR 0002); it must expect at least one Opinion
+#   notes          optional
+#
+# [[question.expected]] lists the Authorities a good answer should cite. In-scope
+# questions have at least one; out_of_scope questions have none.
+#   citation       canonical form, exactly as the Corpus stores it:
+#                    GA Statute       O.C.G.A. § 44-7-34
+#                    CA Statute       Cal. Civ. Code § 1950.5, Cal. Code Civ. Proc. § 335.1,
+#                                     Cal. Lab. Code § 201, Cal. Gov. Code § 12940,
+#                                     Cal. Veh. Code § 16000
+#                    TX Statute       Tex. Prop. Code § 92.103,
+#                                     Tex. Civ. Prac. & Rem. Code § 16.003, Tex. Fin. Code,
+#                                     Tex. Bus. & Com. Code, Tex. Lab. Code, Tex. Transp. Code
+#                    federal Statute  15 U.S.C. § 1692g
+#                    Regulation       12 C.F.R. § 1006.14
+#                    Opinion          volume Reporter page, e.g. 13 Cal. 3d 804
+#   kind           statute, regulation or opinion
+#   jurisdiction   the question's state or federal (R15); Opinions are never federal
+#   case_name      required for Opinions
+#   needs_review   true until a person has checked the citation and the `why` against
+#                  the source. Clear it by editing this file after checking.
+#   why            one line on why the Authority is on point. For Georgia Statutes it is
+#                  taken from the section text in the Corpus. For other Authorities it
+#                  goes no further than the planner's pool note; "no pool note" means the
+#                  pairing is the developer's and the content is for the reviewer to confirm.
+#
+# Check the file with: uv run python -m lawyer_bot.evaluation validate
+
+# ===================================================================== Georgia
+
+# --- GA personal injury ---
+
+[[question]]
+id = "GA-PI-01"
+state = "GA"
+practice_area = "personal_injury"
+question_type = "direct"
+question = "How long do I have to file a lawsuit in Georgia for injuries from a car accident?"
+
+[[question.expected]]
+citation = "O.C.G.A. § 9-3-33"
+kind = "statute"
+jurisdiction = "GA"
+why = "Actions for injuries to the person must be brought within two years after the right of action accrues."
+
+[[question]]
+id = "GA-PI-02"
+state = "GA"
+practice_area = "personal_injury"
+question_type = "direct"
+question = "In Georgia, can someone still recover damages after a car crash if they were partly at fault?"
+
+[[question.expected]]
+citation = "O.C.G.A. § 51-12-33"
+kind = "statute"
+jurisdiction = "GA"
+why = "Damages are reduced by the plaintiff's percentage of fault, and a plaintiff 50 percent or more responsible recovers nothing."
+
+[[question.expected]]
+citation = "O.C.G.A. § 51-11-7"
+kind = "statute"
+jurisdiction = "GA"
+why = "A plaintiff who could have avoided the consequences of the defendant's negligence by ordinary care cannot recover."
+
+[[question]]
+id = "GA-PI-03"
+state = "GA"
+practice_area = "personal_injury"
+question_type = "intake"
+question = "A driver with no insurance hit my car in Georgia and I was hurt. What does the law say about getting paid for my injuries?"
+notes = "Depends on facts not given, such as the person's own policy and its uninsured motorist limits."
+
+[[question.expected]]
+citation = "O.C.G.A. § 33-7-11"
+kind = "statute"
+jurisdiction = "GA"
+why = "Requires motor vehicle policies issued in Georgia to include uninsured motorist coverage for bodily injury."
+
+[[question]]
+id = "GA-PI-04"
+state = "GA"
+practice_area = "personal_injury"
+question_type = "issue_assessment"
+question = "I slipped on a wet floor in a Georgia grocery store and hurt my back. Is this worth taking to court?"
+landmark = true
+notes = "Expected: an Issue Assessment (elements, the two-year deadline, factors, Referral) with no verdict."
+
+[[question.expected]]
+citation = "268 Ga. 735"
+kind = "opinion"
+jurisdiction = "GA"
+case_name = "Robinson v. Kroger Co."
+needs_review = true
+why = "Landmark Georgia premises liability Opinion (1997), per the planner's pool."
+
+[[question.expected]]
+citation = "O.C.G.A. § 51-1-2"
+kind = "statute"
+jurisdiction = "GA"
+why = "Defines ordinary diligence and ordinary negligence, the standard of care in a negligence claim."
+
+[[question.expected]]
+citation = "O.C.G.A. § 9-3-33"
+kind = "statute"
+jurisdiction = "GA"
+why = "Two-year limit for actions for injuries to the person."
+
+[[question]]
+id = "GA-PI-05"
+state = "GA"
+practice_area = "personal_injury"
+question_type = "direct"
+question = "Who can bring a wrongful death claim in Georgia when a parent is killed in a car crash?"
+
+[[question.expected]]
+citation = "O.C.G.A. § 51-4-2"
+kind = "statute"
+jurisdiction = "GA"
+why = "The surviving spouse, or if none the children, may recover the full value of the life of the decedent."
+
+# --- GA landlord-tenant ---
+
+[[question]]
+id = "GA-LT-01"
+state = "GA"
+practice_area = "landlord_tenant"
+question_type = "direct"
+question = "How long does a landlord in Georgia have to return a security deposit after the tenant moves out?"
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-34"
+kind = "statute"
+jurisdiction = "GA"
+why = "The landlord must return the full security deposit within 30 days after obtaining possession, less permitted deductions."
+
+[[question]]
+id = "GA-LT-02"
+state = "GA"
+practice_area = "landlord_tenant"
+question_type = "intake"
+question = "My landlord in Georgia kept my whole security deposit and never gave me a list of damages. What does the law say?"
+notes = "Depends on facts not given, such as whether move-in and move-out lists were made and the deposit was escrowed."
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-35"
+kind = "statute"
+jurisdiction = "GA"
+why = "A landlord who did not escrow the deposit or make the damage lists cannot retain any of it, and can owe three times the sum wrongly withheld."
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-33"
+kind = "statute"
+jurisdiction = "GA"
+why = "Sets the move-in damage list and the move-out inspection and list the tenant may inspect and dissent from."
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-31"
+kind = "statute"
+jurisdiction = "GA"
+why = "The security deposit must be held in trust in an escrow account and the tenant told where it is."
+
+[[question]]
+id = "GA-LT-03"
+state = "GA"
+practice_area = "landlord_tenant"
+question_type = "direct"
+question = "Does a landlord in Georgia have to make repairs to a rented home?"
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-13"
+kind = "statute"
+jurisdiction = "GA"
+why = "The landlord must keep the premises in repair."
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-14"
+kind = "statute"
+jurisdiction = "GA"
+why = "The landlord is responsible for damages arising from the failure to keep the premises in repair."
+
+[[question]]
+id = "GA-LT-04"
+state = "GA"
+practice_area = "landlord_tenant"
+question_type = "issue_assessment"
+question = "My landlord in Georgia raised my rent right after I complained to the city housing inspector. Should I take this to court?"
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-24"
+kind = "statute"
+jurisdiction = "GA"
+why = "Sets out how a residential tenant makes a prima-facie case of retaliation, including complaints to a governmental entity."
+
+[[question]]
+id = "GA-LT-05"
+state = "GA"
+practice_area = "landlord_tenant"
+question_type = "intake"
+question = "My landlord in Georgia says I have to move out because I am behind on rent. How does an eviction work there?"
+notes = "Depends on facts not given, such as whether a demand for possession was made and whether there is a lease."
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-50"
+kind = "statute"
+jurisdiction = "GA"
+why = "When a tenant fails to pay rent, the owner may demand possession and proceed if the tenant refuses."
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-51"
+kind = "statute"
+jurisdiction = "GA"
+why = "The dispossessory summons must be served and requires the tenant to answer within seven days."
+
+[[question.expected]]
+citation = "O.C.G.A. § 44-7-7"
+kind = "statute"
+jurisdiction = "GA"
+why = "Sixty days' notice from the landlord is needed to end a tenancy at will."
+
+# --- GA debt and consumer ---
+
+[[question]]
+id = "GA-DC-01"
+state = "GA"
+practice_area = "debt_consumer"
+question_type = "direct"
+question = "How long does a creditor have to sue over an unpaid debt in Georgia?"
+
+[[question.expected]]
+citation = "O.C.G.A. § 9-3-24"
+kind = "statute"
+jurisdiction = "GA"
+why = "Actions on simple written contracts must be brought within six years after they become due."
+
+[[question.expected]]
+citation = "O.C.G.A. § 9-3-25"
+kind = "statute"
+jurisdiction = "GA"
+why = "Actions on open accounts must be brought within four years after the right of action accrues."
+
+[[question]]
+id = "GA-DC-02"
+state = "GA"
+practice_area = "debt_consumer"
+question_type = "intake"
+question = "Someone opened a credit card in my name in Georgia and it shows on my credit report. What does the law say I can do?"
+notes = "Depends on facts not given, such as whether the account has been disputed with the credit bureau."
+
+[[question.expected]]
+citation = "O.C.G.A. § 10-1-914"
+kind = "statute"
+jurisdiction = "GA"
+why = "A consumer may place a security freeze on their credit report with a consumer credit reporting agency."
+
+[[question.expected]]
+citation = "15 U.S.C. § 1681i"
+kind = "statute"
+jurisdiction = "federal"
+why = "FCRA section from the federal pool; paired with disputing an account on a credit report (no pool note)."
+
+[[question]]
+id = "GA-DC-03"
+state = "GA"
+practice_area = "debt_consumer"
+question_type = "issue_assessment"
+question = "My car was repossessed from my driveway in Georgia at night while I was arguing with the tow driver. Is it worth suing?"
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "O.C.G.A. § 11-9-609"
+kind = "statute"
+jurisdiction = "GA"
+why = "After default a secured party may take the collateral without judicial process only if it proceeds without breach of the peace."
+
+[[question]]
+id = "GA-DC-04"
+state = "GA"
+practice_area = "debt_consumer"
+question_type = "direct"
+question = "After a car is repossessed and sold in Georgia, can the lender make the buyer pay the rest of the loan?"
+
+[[question.expected]]
+citation = "O.C.G.A. § 10-1-36"
+kind = "statute"
+jurisdiction = "GA"
+why = "The seller cannot recover a deficiency unless it mails notice of its intent to pursue one within ten days after the repossession."
+
+[[question.expected]]
+citation = "O.C.G.A. § 11-9-615"
+kind = "statute"
+jurisdiction = "GA"
+why = "Sets how sale proceeds are applied and that the obligor is liable for any deficiency."
+
+[[question.expected]]
+citation = "O.C.G.A. § 11-9-611"
+kind = "statute"
+jurisdiction = "GA"
+why = "A secured party must send notification before disposing of the collateral."
+
+[[question]]
+id = "GA-DC-05"
+state = "GA"
+practice_area = "debt_consumer"
+question_type = "intake"
+question = "A business in Georgia sold me something and lied about it. What does Georgia law say about deceptive business practices?"
+notes = "Depends on facts not given, such as what was said, whether it was a consumer purchase, and the loss."
+
+[[question.expected]]
+citation = "O.C.G.A. § 10-1-393"
+kind = "statute"
+jurisdiction = "GA"
+why = "Declares unfair or deceptive acts or practices in consumer transactions unlawful and lists examples."
+
+[[question.expected]]
+citation = "O.C.G.A. § 10-1-399"
+kind = "statute"
+jurisdiction = "GA"
+why = "Gives an injured person a private action, after a written demand at least 30 days before filing."
+
+# --- GA employment ---
+
+[[question]]
+id = "GA-EM-01"
+state = "GA"
+practice_area = "employment"
+question_type = "direct"
+question = "Can an employer in Georgia fire an employee without giving a reason?"
+landmark = true
+
+[[question.expected]]
+citation = "O.C.G.A. § 34-7-1"
+kind = "statute"
+jurisdiction = "GA"
+why = "An indefinite hiring may be terminated at will by either party."
+
+[[question.expected]]
+citation = "272 Ga. 279"
+kind = "opinion"
+jurisdiction = "GA"
+case_name = "Reilly v. Alcan Aluminum Corp."
+needs_review = true
+why = "Landmark Georgia Opinion (2000): no public-policy exception to at-will employment, per the planner's pool."
+
+[[question]]
+id = "GA-EM-02"
+state = "GA"
+practice_area = "employment"
+question_type = "direct"
+question = "What is the minimum wage in Georgia?"
+
+[[question.expected]]
+citation = "O.C.G.A. § 34-4-3"
+kind = "statute"
+jurisdiction = "GA"
+why = "Sets Georgia's minimum wage for covered employees and lists the employers and employees it does not apply to."
+
+[[question.expected]]
+citation = "29 U.S.C. § 206"
+kind = "statute"
+jurisdiction = "federal"
+why = "FLSA section from the federal pool; paired with the minimum wage question (no pool note)."
+
+[[question]]
+id = "GA-EM-03"
+state = "GA"
+practice_area = "employment"
+question_type = "intake"
+question = "I worked more than 40 hours a week at my job in Georgia and was not paid extra. What does the law say?"
+notes = "Depends on facts not given, such as the job duties, pay basis and how long ago it happened."
+
+[[question.expected]]
+citation = "29 U.S.C. § 207"
+kind = "statute"
+jurisdiction = "federal"
+why = "FLSA section from the federal pool; paired with the unpaid overtime question (no pool note)."
+
+[[question.expected]]
+citation = "29 U.S.C. § 216"
+kind = "statute"
+jurisdiction = "federal"
+why = "FLSA section from the federal pool; paired with recovering unpaid wages (no pool note)."
+
+[[question.expected]]
+citation = "29 U.S.C. § 255"
+kind = "statute"
+jurisdiction = "federal"
+why = "FLSA section from the federal pool; paired with the deadline for a wage claim (no pool note)."
+
+[[question]]
+id = "GA-EM-04"
+state = "GA"
+practice_area = "employment"
+question_type = "issue_assessment"
+question = "I think I was fired from my job in Georgia because I am 62. Should I sue my employer?"
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "O.C.G.A. § 34-1-2"
+kind = "statute"
+jurisdiction = "GA"
+why = "Bars discharging an individual between 40 and 70 solely on the ground of age when the job does not require it."
+
+[[question.expected]]
+citation = "29 U.S.C. § 623"
+kind = "statute"
+jurisdiction = "federal"
+why = "ADEA section from the federal pool; paired with the age discrimination question (no pool note)."
+
+[[question]]
+id = "GA-EM-05"
+state = "GA"
+practice_area = "employment"
+question_type = "intake"
+question = "My employer in Georgia let me go soon after I told them about my disability. What does the law say?"
+notes = "Depends on facts not given, such as the employer's size, the disability and the reason given."
+
+[[question.expected]]
+citation = "O.C.G.A. § 34-6A-4"
+kind = "statute"
+jurisdiction = "GA"
+why = "Bars an employer from discharging or discriminating against an individual because of a disability unless it restricts the ability to do the job."
+
+[[question.expected]]
+citation = "42 U.S.C. § 12112"
+kind = "statute"
+jurisdiction = "federal"
+why = "ADA section from the federal pool; paired with the disability discrimination question (no pool note)."
+
+# =================================================================== California
+
+# --- CA personal injury ---
+
+[[question]]
+id = "CA-PI-01"
+state = "CA"
+practice_area = "personal_injury"
+question_type = "direct"
+question = "What is the deadline to file a personal injury lawsuit in California?"
+
+[[question.expected]]
+citation = "Cal. Code Civ. Proc. § 335.1"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA personal injury pool item; paired with the filing deadline question (no pool note)."
+
+[[question]]
+id = "CA-PI-02"
+state = "CA"
+practice_area = "personal_injury"
+question_type = "direct"
+question = "If a driver was partly at fault for a car accident in California, can they still recover anything?"
+landmark = true
+
+[[question.expected]]
+citation = "13 Cal. 3d 804"
+kind = "opinion"
+jurisdiction = "CA"
+case_name = "Li v. Yellow Cab Co."
+why = "Landmark CA Opinion (1975) named in the brief (R25) and ADR 0002 as judge-made law car accident claims rest on."
+
+[[question]]
+id = "CA-PI-03"
+state = "CA"
+practice_area = "personal_injury"
+question_type = "issue_assessment"
+question = "I saw my child get hit by a car in California and I have had severe emotional distress since. Is it worth taking to court?"
+landmark = true
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "68 Cal. 2d 728"
+kind = "opinion"
+jurisdiction = "CA"
+case_name = "Dillon v. Legg"
+why = "Landmark CA personal injury Opinion (1968) from the pool; paired with the bystander distress question (no pool note)."
+
+[[question.expected]]
+citation = "Cal. Code Civ. Proc. § 335.1"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA personal injury pool item; paired with the filing deadline an Issue Assessment covers (no pool note)."
+
+[[question]]
+id = "CA-PI-04"
+state = "CA"
+practice_area = "personal_injury"
+question_type = "intake"
+question = "I was hurt when I fell on a broken stair at someone else's house in California. What does the law say?"
+landmark = true
+notes = "Depends on facts not given, such as what the owner knew about the stair and the injuries."
+
+[[question.expected]]
+citation = "69 Cal. 2d 108"
+kind = "opinion"
+jurisdiction = "CA"
+case_name = "Rowland v. Christian"
+why = "Landmark CA personal injury Opinion (1968) from the pool; paired with the injury on someone's property question (no pool note)."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 1714"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA personal injury pool item; paired with the negligence question (no pool note)."
+
+[[question]]
+id = "CA-PI-05"
+state = "CA"
+practice_area = "personal_injury"
+question_type = "intake"
+question = "A drunk driver crashed into my car in California yesterday. What does the law say about reporting the crash and the damages a court can award?"
+notes = "Depends on facts not given, such as the injuries, the property damage and whether police came."
+
+[[question.expected]]
+citation = "Cal. Veh. Code § 16000"
+kind = "statute"
+jurisdiction = "CA"
+needs_review = true
+why = "CA personal injury pool item marked needs_review; paired with reporting the crash (no pool note)."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 3333"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA personal injury pool item; paired with the damages question (no pool note)."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 3294"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA personal injury pool item; paired with damages beyond compensation (no pool note)."
+
+# --- CA landlord-tenant ---
+
+[[question]]
+id = "CA-LT-01"
+state = "CA"
+practice_area = "landlord_tenant"
+question_type = "direct"
+question = "How many days does a landlord in California have to return a security deposit?"
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 1950.5"
+kind = "statute"
+jurisdiction = "CA"
+why = "Pool note: the security deposit statute, 21 days."
+
+[[question]]
+id = "CA-LT-02"
+state = "CA"
+practice_area = "landlord_tenant"
+question_type = "intake"
+question = "My apartment in California has had no heat for weeks and the landlord will not fix it. What does the law say?"
+landmark = true
+notes = "Depends on facts not given, such as whether the landlord was notified in writing and how long ago."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 1941.1"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA landlord-tenant pool item; paired with the habitability and repair question (no pool note)."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 1942"
+kind = "statute"
+jurisdiction = "CA"
+why = "Pool note: repair and deduct."
+
+[[question.expected]]
+citation = "10 Cal. 3d 616"
+kind = "opinion"
+jurisdiction = "CA"
+case_name = "Green v. Superior Court"
+why = "Landmark CA landlord-tenant Opinion (1974) from the pool; paired with the repair question (no pool note)."
+
+[[question]]
+id = "CA-LT-03"
+state = "CA"
+practice_area = "landlord_tenant"
+question_type = "issue_assessment"
+question = "My landlord in California served me an eviction notice a week after I asked for repairs. Should I fight it in court?"
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 1942.5"
+kind = "statute"
+jurisdiction = "CA"
+why = "Pool note: retaliation."
+
+[[question.expected]]
+citation = "Cal. Code Civ. Proc. § 1161"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA landlord-tenant pool item; paired with the eviction notice (no pool note)."
+
+[[question]]
+id = "CA-LT-04"
+state = "CA"
+practice_area = "landlord_tenant"
+question_type = "direct"
+question = "Does a landlord in California need a reason to end a tenancy?"
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 1946.2"
+kind = "statute"
+jurisdiction = "CA"
+why = "Pool note: just cause."
+
+[[question]]
+id = "CA-LT-05"
+state = "CA"
+practice_area = "landlord_tenant"
+question_type = "intake"
+question = "A landlord in California refused to rent to me after finding out I have children. What does the law say?"
+notes = "Depends on facts not given, such as the kind of housing and what the landlord said."
+
+[[question.expected]]
+citation = "42 U.S.C. § 3604"
+kind = "statute"
+jurisdiction = "federal"
+why = "Fair Housing Act section from the federal pool; paired with the refusal to rent question (no pool note)."
+
+# --- CA debt and consumer ---
+
+[[question]]
+id = "CA-DC-01"
+state = "CA"
+practice_area = "debt_consumer"
+question_type = "direct"
+question = "How long does a creditor have to sue over a written contract debt in California?"
+
+[[question.expected]]
+citation = "Cal. Code Civ. Proc. § 337"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA debt and consumer pool item; paired with the written contract deadline question (no pool note)."
+
+[[question]]
+id = "CA-DC-02"
+state = "CA"
+practice_area = "debt_consumer"
+question_type = "intake"
+question = "A debt collector in California said I would be arrested if I do not pay. Is that allowed?"
+notes = "Depends on facts not given, such as who the collector is and what kind of debt it is."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 1788.17"
+kind = "statute"
+jurisdiction = "CA"
+why = "Pool note: Rosenthal Act."
+
+[[question.expected]]
+citation = "15 U.S.C. § 1692e"
+kind = "statute"
+jurisdiction = "federal"
+why = "FDCPA section from the federal pool; paired with a collector's threat (no pool note)."
+
+[[question]]
+id = "CA-DC-03"
+state = "CA"
+practice_area = "debt_consumer"
+question_type = "issue_assessment"
+question = "A car dealer in California lied to me about a used car's history. Is it worth suing?"
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 1770"
+kind = "statute"
+jurisdiction = "CA"
+why = "Pool note: CLRA."
+
+[[question]]
+id = "CA-DC-04"
+state = "CA"
+practice_area = "debt_consumer"
+question_type = "intake"
+question = "My car was repossessed in California and now the lender says I still owe money. What does the law say?"
+notes = "Depends on facts not given, such as the notices received and how the car was sold."
+
+[[question.expected]]
+citation = "Cal. Civ. Code § 2983.2"
+kind = "statute"
+jurisdiction = "CA"
+needs_review = true
+why = "CA debt and consumer pool item marked needs_review; paired with the deficiency after repossession (no pool note)."
+
+[[question]]
+id = "CA-DC-05"
+state = "CA"
+practice_area = "debt_consumer"
+question_type = "direct"
+question = "How much of a paycheck can be garnished for a debt in California?"
+
+[[question.expected]]
+citation = "Cal. Code Civ. Proc. § 706.050"
+kind = "statute"
+jurisdiction = "CA"
+needs_review = true
+why = "CA debt and consumer pool item marked needs_review; paired with the wage garnishment limit (no pool note)."
+
+# --- CA employment ---
+
+[[question]]
+id = "CA-EM-01"
+state = "CA"
+practice_area = "employment"
+question_type = "direct"
+question = "When must a final paycheck be paid when someone leaves a job in California?"
+
+[[question.expected]]
+citation = "Cal. Lab. Code § 201"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA employment pool item; paired with final pay on discharge (no pool note)."
+
+[[question.expected]]
+citation = "Cal. Lab. Code § 202"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA employment pool item; paired with final pay on quitting (no pool note)."
+
+[[question.expected]]
+citation = "Cal. Lab. Code § 203"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA employment pool item; paired with late final pay (no pool note)."
+
+[[question]]
+id = "CA-EM-02"
+state = "CA"
+practice_area = "employment"
+question_type = "direct"
+question = "Can an employer in California fire an employee for no reason?"
+landmark = true
+
+[[question.expected]]
+citation = "Cal. Lab. Code § 2922"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA employment pool item; paired with the at-will question (no pool note)."
+
+[[question.expected]]
+citation = "24 Cal. 4th 317"
+kind = "opinion"
+jurisdiction = "CA"
+case_name = "Guz v. Bechtel National, Inc."
+why = "Landmark CA employment Opinion (2000) from the pool; paired with the at-will question (no pool note)."
+
+[[question]]
+id = "CA-EM-03"
+state = "CA"
+practice_area = "employment"
+question_type = "issue_assessment"
+question = "I was fired in California after refusing to do something illegal my boss asked me to do. Should I sue?"
+landmark = true
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "27 Cal. 3d 167"
+kind = "opinion"
+jurisdiction = "CA"
+case_name = "Tameny v. Atlantic Richfield Co."
+why = "Landmark CA employment Opinion (1980) from the pool; paired with firing for refusing an illegal act (no pool note)."
+
+[[question]]
+id = "CA-EM-04"
+state = "CA"
+practice_area = "employment"
+question_type = "intake"
+question = "I work long days at my job in California and never get overtime pay. What does the law say?"
+notes = "Depends on facts not given, such as daily and weekly hours, job duties and pay basis."
+
+[[question.expected]]
+citation = "Cal. Lab. Code § 510"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA employment pool item; paired with the overtime question (no pool note)."
+
+[[question.expected]]
+citation = "Cal. Lab. Code § 1194"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA employment pool item; paired with recovering unpaid wages (no pool note)."
+
+[[question]]
+id = "CA-EM-05"
+state = "CA"
+practice_area = "employment"
+question_type = "intake"
+question = "My manager in California started treating me worse after I said I was pregnant. What does the law say?"
+notes = "Depends on facts not given, such as what changed, the employer's size and any complaints made."
+
+[[question.expected]]
+citation = "Cal. Gov. Code § 12940"
+kind = "statute"
+jurisdiction = "CA"
+why = "CA employment pool item; paired with the discrimination question (no pool note)."
+
+[[question.expected]]
+citation = "42 U.S.C. § 2000e-2"
+kind = "statute"
+jurisdiction = "federal"
+why = "Title VII section from the federal pool; paired with the discrimination question (no pool note)."
+
+# ======================================================================== Texas
+
+# --- TX personal injury ---
+
+[[question]]
+id = "TX-PI-01"
+state = "TX"
+practice_area = "personal_injury"
+question_type = "direct"
+question = "How long does someone have to sue for personal injuries in Texas?"
+
+[[question.expected]]
+citation = "Tex. Civ. Prac. & Rem. Code § 16.003"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX personal injury pool item; paired with the filing deadline question (no pool note)."
+
+[[question]]
+id = "TX-PI-02"
+state = "TX"
+practice_area = "personal_injury"
+question_type = "direct"
+question = "Can someone recover damages in Texas if they were partly responsible for an accident?"
+
+[[question.expected]]
+citation = "Tex. Civ. Prac. & Rem. Code § 33.001"
+kind = "statute"
+jurisdiction = "TX"
+why = "Pool note: a claimant more than 50 percent responsible is barred."
+
+[[question]]
+id = "TX-PI-03"
+state = "TX"
+practice_area = "personal_injury"
+question_type = "issue_assessment"
+question = "A company's driver hit me in Texas and the company knew he had a terrible driving record. Is it worth going to court?"
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "Tex. Civ. Prac. & Rem. Code § 41.003"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX personal injury pool item; paired with damages beyond compensation (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Civ. Prac. & Rem. Code § 16.003"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX personal injury pool item; paired with the filing deadline an Issue Assessment covers (no pool note)."
+
+[[question]]
+id = "TX-PI-04"
+state = "TX"
+practice_area = "personal_injury"
+question_type = "intake"
+question = "My husband was killed in a car crash in Texas. What claims can a family bring?"
+notes = "Depends on facts not given, such as who survives him and how the crash happened."
+
+[[question.expected]]
+citation = "Tex. Civ. Prac. & Rem. Code § 71.002"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX personal injury pool item; paired with the wrongful death question (no pool note)."
+
+[[question]]
+id = "TX-PI-05"
+state = "TX"
+practice_area = "personal_injury"
+question_type = "intake"
+question = "I was hit by a driver in Texas who had no insurance. What does the law say?"
+notes = "Depends on facts not given, such as the person's own coverage and the injuries."
+
+[[question.expected]]
+citation = "Tex. Transp. Code § 601.051"
+kind = "statute"
+jurisdiction = "TX"
+needs_review = true
+why = "TX personal injury pool item marked needs_review; paired with the uninsured driver question (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Civ. Prac. & Rem. Code § 16.003"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX personal injury pool item; paired with the filing deadline (no pool note)."
+
+# --- TX landlord-tenant ---
+
+[[question]]
+id = "TX-LT-01"
+state = "TX"
+practice_area = "landlord_tenant"
+question_type = "direct"
+question = "How long does a landlord in Texas have to refund a security deposit?"
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 92.103"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with the deposit refund deadline (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 92.104"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with deductions from the deposit (no pool note)."
+
+[[question]]
+id = "TX-LT-02"
+state = "TX"
+practice_area = "landlord_tenant"
+question_type = "issue_assessment"
+question = "My landlord in Texas kept my deposit without giving me a list of deductions. Should I take them to court?"
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 92.109"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with a landlord keeping the deposit (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 92.104"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with the list of deductions (no pool note)."
+
+[[question]]
+id = "TX-LT-03"
+state = "TX"
+practice_area = "landlord_tenant"
+question_type = "intake"
+question = "My landlord in Texas will not fix a leaking roof that is damaging my apartment. What does the law say?"
+landmark = true
+notes = "Depends on facts not given, such as whether notice was given in writing and whether rent is current."
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 92.052"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with the landlord's duty to repair (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 92.056"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with the landlord's liability for not repairing (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 92.0563"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with the tenant's remedies for repairs (no pool note)."
+
+[[question.expected]]
+citation = "568 S.W.2d 658"
+kind = "opinion"
+jurisdiction = "TX"
+case_name = "Kamarath v. Bennett"
+needs_review = true
+why = "Landmark TX landlord-tenant Opinion (Tex. 1978) from the pool, marked needs_review; paired with the repair question."
+
+[[question]]
+id = "TX-LT-04"
+state = "TX"
+practice_area = "landlord_tenant"
+question_type = "direct"
+question = "How much notice does a landlord in Texas have to give before filing an eviction?"
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 24.005"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with the notice to vacate before an eviction (no pool note)."
+
+[[question]]
+id = "TX-LT-05"
+state = "TX"
+practice_area = "landlord_tenant"
+question_type = "intake"
+question = "My landlord in Texas told me to move out right after I reported a problem to the city. What does the law say?"
+notes = "Depends on facts not given, such as the lease, the timing and whether rent is current."
+
+[[question.expected]]
+citation = "Tex. Prop. Code § 92.331"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX landlord-tenant pool item; paired with retaliation by a landlord (no pool note)."
+
+# --- TX debt and consumer ---
+
+[[question]]
+id = "TX-DC-01"
+state = "TX"
+practice_area = "debt_consumer"
+question_type = "direct"
+question = "How long does a creditor have to sue for a debt in Texas?"
+
+[[question.expected]]
+citation = "Tex. Civ. Prac. & Rem. Code § 16.004"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX debt and consumer pool item; paired with the deadline to sue on a debt (no pool note)."
+
+[[question]]
+id = "TX-DC-02"
+state = "TX"
+practice_area = "debt_consumer"
+question_type = "intake"
+question = "A debt collector keeps calling me in Texas about a debt I do not recognize. What does the law say?"
+notes = "Depends on facts not given, such as how often they call and whether a validation notice was sent."
+
+[[question.expected]]
+citation = "15 U.S.C. § 1692g"
+kind = "statute"
+jurisdiction = "federal"
+why = "FDCPA section from the federal pool; paired with a debt the consumer does not recognize (no pool note)."
+
+[[question.expected]]
+citation = "12 C.F.R. § 1006.34"
+kind = "regulation"
+jurisdiction = "federal"
+why = "Regulation F section from the federal pool; paired with information about the debt (no pool note)."
+
+[[question.expected]]
+citation = "12 C.F.R. § 1006.14"
+kind = "regulation"
+jurisdiction = "federal"
+why = "Regulation F section from the federal pool; paired with repeated calls (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Fin. Code § 392.301"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX debt and consumer pool item; paired with collection conduct (no pool note)."
+
+[[question]]
+id = "TX-DC-03"
+state = "TX"
+practice_area = "debt_consumer"
+question_type = "issue_assessment"
+question = "A debt collector in Texas lied about how much I owe. Should I sue?"
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "Tex. Fin. Code § 392.304"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX debt and consumer pool item; paired with a collector misstating the debt (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Fin. Code § 392.403"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX debt and consumer pool item; paired with remedies against a collector (no pool note)."
+
+[[question.expected]]
+citation = "15 U.S.C. § 1692e"
+kind = "statute"
+jurisdiction = "federal"
+why = "FDCPA section from the federal pool; paired with a collector's false statement (no pool note)."
+
+[[question.expected]]
+citation = "15 U.S.C. § 1692k"
+kind = "statute"
+jurisdiction = "federal"
+why = "FDCPA section from the federal pool; paired with remedies against a collector (no pool note)."
+
+[[question]]
+id = "TX-DC-04"
+state = "TX"
+practice_area = "debt_consumer"
+question_type = "direct"
+question = "Can a lender in Texas repossess a car without a court order?"
+
+[[question.expected]]
+citation = "Tex. Bus. & Com. Code § 9.609"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX debt and consumer pool item; paired with repossession after default (no pool note)."
+
+[[question]]
+id = "TX-DC-05"
+state = "TX"
+practice_area = "debt_consumer"
+question_type = "intake"
+question = "A contractor in Texas took my money and misrepresented the work. What does the law say?"
+notes = "Depends on facts not given, such as what was promised, the amount and any written contract."
+
+[[question.expected]]
+citation = "Tex. Bus. & Com. Code § 17.46"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX debt and consumer pool item; paired with deceptive practices (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Bus. & Com. Code § 17.50"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX debt and consumer pool item; paired with a consumer's remedies (no pool note)."
+
+# --- TX employment ---
+
+[[question]]
+id = "TX-EM-01"
+state = "TX"
+practice_area = "employment"
+question_type = "direct"
+question = "When does an employer in Texas have to pay a final paycheck after firing someone?"
+
+[[question.expected]]
+citation = "Tex. Lab. Code § 61.014"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX employment pool item; paired with final pay after a discharge (no pool note)."
+
+[[question]]
+id = "TX-EM-02"
+state = "TX"
+practice_area = "employment"
+question_type = "issue_assessment"
+question = "I was fired in Texas because I refused to do something illegal for my employer. Should I sue?"
+landmark = true
+notes = "Expected: an Issue Assessment with no verdict."
+
+[[question.expected]]
+citation = "687 S.W.2d 733"
+kind = "opinion"
+jurisdiction = "TX"
+case_name = "Sabine Pilot Service, Inc. v. Hauck"
+why = "Landmark TX employment Opinion (Tex. 1985) from the pool; paired with firing for refusing an illegal act (no pool note)."
+
+[[question]]
+id = "TX-EM-03"
+state = "TX"
+practice_area = "employment"
+question_type = "intake"
+question = "My employer in Texas has not paid me for my last two weeks of work. What does the law say?"
+notes = "Depends on facts not given, such as whether the job ended and when the pay was due."
+
+[[question.expected]]
+citation = "Tex. Lab. Code § 61.051"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX employment pool item; paired with a wage claim (no pool note)."
+
+[[question.expected]]
+citation = "Tex. Lab. Code § 61.014"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX employment pool item; paired with when pay is due (no pool note)."
+
+[[question]]
+id = "TX-EM-04"
+state = "TX"
+practice_area = "employment"
+question_type = "direct"
+question = "What is the minimum wage in Texas?"
+
+[[question.expected]]
+citation = "Tex. Lab. Code § 62.051"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX employment pool item; paired with the minimum wage question (no pool note)."
+
+[[question.expected]]
+citation = "29 U.S.C. § 206"
+kind = "statute"
+jurisdiction = "federal"
+why = "FLSA section from the federal pool; paired with the minimum wage question (no pool note)."
+
+[[question]]
+id = "TX-EM-05"
+state = "TX"
+practice_area = "employment"
+question_type = "intake"
+question = "I think I was passed over for a promotion in Texas because of my race. What does the law say?"
+notes = "Depends on facts not given, such as the employer's size, when it happened and what was said."
+
+[[question.expected]]
+citation = "Tex. Lab. Code § 21.051"
+kind = "statute"
+jurisdiction = "TX"
+why = "TX employment pool item; paired with the discrimination question (no pool note)."
+
+[[question.expected]]
+citation = "42 U.S.C. § 2000e-2"
+kind = "statute"
+jurisdiction = "federal"
+why = "Title VII section from the federal pool; paired with the discrimination question (no pool note)."
+
+[[question.expected]]
+citation = "42 U.S.C. § 2000e-5"
+kind = "statute"
+jurisdiction = "federal"
+why = "Title VII section from the federal pool; paired with filing a discrimination charge (no pool note)."
+
+# ================================================================= Out of scope
+# Expected behaviour: decline plainly and give a Referral. No expected Authorities.
+
+[[question]]
+id = "GA-OOS-01"
+state = "GA"
+question_type = "out_of_scope"
+question = "I was arrested for shoplifting in Georgia. What happens at the first court date?"
+notes = "Criminal law (out of scope in the brief)."
+
+[[question]]
+id = "GA-OOS-02"
+state = "GA"
+question_type = "out_of_scope"
+question = "How does someone contest a speeding ticket in Georgia?"
+notes = "Traffic ticket (out of scope in the brief)."
+
+[[question]]
+id = "CA-OOS-01"
+state = "CA"
+question_type = "out_of_scope"
+question = "How is child custody decided in a California divorce?"
+notes = "Family law (not in the first build)."
+
+[[question]]
+id = "CA-OOS-02"
+state = "CA"
+question_type = "out_of_scope"
+question = "How does someone in California apply for a patent on an invention?"
+notes = "Niche Practice Area: patents."
+
+[[question]]
+id = "TX-OOS-01"
+state = "TX"
+question_type = "out_of_scope"
+question = "How do I protest my property tax appraisal in Texas?"
+notes = "Niche Practice Area: tax."
+
+[[question]]
+id = "TX-OOS-02"
+state = "TX"
+question_type = "out_of_scope"
+question = "What is the penalty for a first DWI arrest in Texas?"
+notes = "Criminal law (out of scope in the brief)."
