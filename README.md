@@ -88,6 +88,70 @@ uv run python -m lawyer_bot.ingest georgia load       # embed and refresh the GA
   (annotations are left out). A refresh replaces the GA Statutes as one snapshot: sections missing
   from the new release are removed, and unchanged sections reuse their stored embeddings.
 
+## Ingesting Opinions
+
+Opinions come from the quarterly [CourtListener bulk data](https://www.courtlistener.com/help/api/bulk-data/)
+of Free Law Project, on a public S3 bucket (`com-courtlistener-storage`, prefix `bulk-data/`).
+No account or API token is needed. Court Opinions are public domain (government edicts), and Free
+Law Project describes its bulk files as free of known copyright restrictions; you may want to
+read [courtlistener.com/terms](https://www.courtlistener.com/terms/) once yourself.
+
+```bash
+docker compose up -d db
+uv run python -m lawyer_bot.db init                 # adds the overruled columns and view
+uv run python -m lawyer_bot.ingest georgia all      # load Statutes first: rule (a) reads them
+uv run python -m lawyer_bot.ingest opinions all     # download, build and load the newest snapshot
+```
+
+Or one step at a time (each takes `--snapshot YYYY-MM-DD`, default the newest, and
+`--as-of YYYY-MM-DD`, default the snapshot date):
+
+```bash
+uv run python -m lawyer_bot.ingest opinions download  # 5 bz2 CSVs -> data/raw/courtlistener/<date>/
+uv run python -m lawyer_bot.ingest opinions build     # selection -> data/processed/courtlistener/<date>/opinions.jsonl
+uv run python -m lawyer_bot.ingest opinions load      # embed and refresh the Opinions in the database
+```
+
+- **Disk, time and bandwidth:** the 2026-09-30 snapshot is about **63 GB** to download (opinions
+  55.3 GB, dockets 5.1 GB, clusters 2.5 GB, citations 0.13 GB) and needs the same free disk under
+  `DATA_DIR`; `download` checks this first and refuses if space is short. `build` streams the
+  compressed files (nothing is unpacked to disk) and takes several hours single-threaded, with a
+  progress line on stderr every 30 seconds. `load` embeds tens of thousands of pieces, which takes
+  tens of minutes on a GPU. After `build`, `data/raw/courtlistener/` can be deleted.
+- **Be kind to the source:** every download costs Free Law Project AWS egress fees. Download at
+  most once a quarter. An interrupted download resumes where it stopped, and complete files are
+  never fetched again. Sizes are checked against the bucket listing; bz2 checksums catch
+  corruption during `build`.
+- **Courts:** the state supreme and intermediate appellate courts of Georgia, California and Texas
+  (civil only; the Texas Court of Criminal Appeals is left out), plus the 11th, 9th and 5th
+  Circuits. Only Opinions marked Published are kept, and criminal ones are skipped by case name.
+  Circuit Opinions get Jurisdiction `federal` and `metadata.covered_states` (for example `["GA"]`).
+- **Selection (brief R10, [ADR 0002](docs/adr/0002-opinion-selection-by-citation.md)):** an Opinion
+  enters if (a) it cites a Statute already in the Corpus (the 20 most-cited citing Opinions per
+  Statute), or (b) it is among the 25 most-cited Opinions of a Covered State's courts that mention
+  a Practice Area keyword at least twice. "Most-cited" is CourtListener's `citation_count`. Only
+  Georgia Statute citations are recognised so far (`O.C.G.A. §`, `OCGA §`, `Ga. Code Ann. §`), so
+  California and Texas Opinions enter by rule (b) until their Statutes are loaded. Each Opinion
+  records the rule and rank that selected it in `metadata.selected_by`. Courts, caps and keywords
+  are in [`src/lawyer_bot/ingest/opinion_selection.toml`](src/lawyer_bot/ingest/opinion_selection.toml);
+  edit it and rerun `build` and `load`.
+- **Pieces (R11):** only the controlling Opinion (combined, unanimous, lead or plurality) is kept;
+  dissents, concurrences, headnotes, syllabi and summaries are left out. Its paragraphs are grouped
+  into pieces of whole paragraphs up to about 3,000 characters, each starting with a line such as
+  `Case Name, 13 Cal. 3d 804 (Cal. 1975)`. A refresh replaces all Opinions as one snapshot and
+  reuses stored embeddings for unchanged text. Statutes are never touched.
+- **Overruled marking (R12) and its limits:** CourtListener has no structured "overruled" data, so
+  `build` reads each selected Opinion's linked citations and flags sentences such as "we overrule
+  *X*" or "*X*, overruled by *Y*". At `load`, an Opinion is marked when a later Opinion in the
+  Corpus says so (and, for "we overrule", its court can overrule the earlier court). Marked
+  Opinions, including partial overrulings ("on other grounds", "in part"), are left out of the
+  `retrievable_piece` view that retrieval searches; the evidence is kept in
+  `authority.overruled_evidence`. This heuristic misses overrulings by Opinions outside the Corpus
+  or newer than the snapshot, implicit overrulings, abrogation by statute, mentions without a
+  citation link and unusual wording, and it can misfire on odd sentences. Only the nearest
+  linked citation before a passive verb is marked, so in "*X* and *Y* are overruled" *X* is missed. It is not a citator, so
+  the answer disclaimer (brief R4) remains the user's safeguard.
+
 ## Checks
 
 ```bash
@@ -99,7 +163,7 @@ uv run ruff check . && uv run ruff format --check .
 Two opt-in test groups are deselected by default:
 
 ```bash
-uv run pytest -m network                         # reads the real archive.org metadata
+uv run pytest -m network                         # reads the real archive.org metadata and CourtListener bucket listing
 uv run --extra embed pytest -m embed_model       # loads the real embedding model (needs the embed extra)
 ```
 

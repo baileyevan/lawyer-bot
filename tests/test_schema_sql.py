@@ -84,3 +84,32 @@ def test_embedding_migration_block(sql):
     assert "ALTER TABLE piece ALTER COLUMN embedding TYPE vector(1024)" in sql
     # The NULLing happens before the type change.
     assert sql.index("SET embedding = NULL") < sql.index("ALTER COLUMN embedding TYPE")
+
+
+# --- Milestone 3, AC19-AC21: overruled marking ---
+
+
+def test_overruled_columns_are_added_idempotently(sql):
+    assert (
+        "ALTER TABLE authority ADD COLUMN IF NOT EXISTS overruled BOOLEAN NOT NULL DEFAULT false;"
+        in sql
+    )
+    assert (
+        "ALTER TABLE authority ADD COLUMN IF NOT EXISTS overruled_evidence JSONB NOT NULL "
+        "DEFAULT '[]'::jsonb;" in sql
+    )
+
+
+def test_overruled_constraint_is_guarded(sql):
+    block = sql[sql.index("authority_overruled_opinion_only") - 200 :]
+    assert "IF NOT EXISTS ( SELECT 1 FROM pg_constraint" in block
+    assert "CHECK (kind = 'opinion' OR NOT overruled)" in sql
+
+
+def test_cluster_id_index_and_view(sql):
+    assert (
+        "CREATE UNIQUE INDEX IF NOT EXISTS authority_opinion_cluster_id_key "
+        "ON authority ((metadata->>'cluster_id')) WHERE kind = 'opinion';" in sql
+    )
+    assert "CREATE OR REPLACE VIEW retrievable_piece AS" in sql
+    assert "WHERE NOT a.overruled;" in sql

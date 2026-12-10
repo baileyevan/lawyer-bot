@@ -62,6 +62,27 @@ def vector_literal(vector: list[float]) -> str:
     return "[" + ",".join(repr(float(x)) for x in vector) + "]"
 
 
+def open_embedder(factory: Callable[[], Embedder], embedding_model: str) -> Embedder:
+    """Build the embedder, stopping if its dimension or model does not fit."""
+    embedder = factory()
+    check_dimension(embedder)
+    if embedder.model_name != embedding_model:
+        raise EmbeddingSetupError(
+            f"embedder is {embedder.model_name}, but EMBEDDING_MODEL is {embedding_model}"
+        )
+    return embedder
+
+
+def embed_checked(embedder: Embedder, texts: list[str]) -> tuple[list[list[float]], list[bool]]:
+    """Vectors and truncation flags for `texts`, checked for count and shape."""
+    vectors = embedder.embed(texts)
+    check_vectors(vectors, len(texts), embedder.dimension)
+    flags = [bool(flag) for flag in embedder.truncated(texts)]
+    if len(flags) != len(texts):
+        raise EmbeddingSetupError(f"embedding model returned {len(flags)} flags for {len(texts)}")
+    return vectors, flags
+
+
 def _existing_pieces(conn: psycopg.Connection, jurisdiction: str) -> dict[str, _Existing]:
     rows = conn.execute(
         """
@@ -129,16 +150,9 @@ def load_snapshot(
 
     model_name = embedding_model
     if to_compute:
-        embedder = embedder_factory()
-        check_dimension(embedder)
-        if embedder.model_name != embedding_model:
-            raise EmbeddingSetupError(
-                f"embedder is {embedder.model_name}, but EMBEDDING_MODEL is {embedding_model}"
-            )
+        embedder = open_embedder(embedder_factory, embedding_model)
         batch = [texts[i] for i in to_compute]
-        vectors = embedder.embed(batch)
-        check_vectors(vectors, len(batch), embedder.dimension)
-        flags = embedder.truncated(batch)
+        vectors, flags = embed_checked(embedder, batch)
         for i, vector, flag in zip(to_compute, vectors, flags, strict=True):
             embeddings[i] = vector_literal(vector)
             truncated[i] = bool(flag)

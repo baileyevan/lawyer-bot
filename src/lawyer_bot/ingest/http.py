@@ -8,6 +8,7 @@ only go to HTTPS hosts on an allow list, including after redirects.
 import email.utils
 import hashlib
 import json
+import re
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -21,10 +22,13 @@ from lawyer_bot import __version__
 from lawyer_bot.ingest.errors import IngestError
 
 USER_AGENT = f"lawyer-bot-ingest/{__version__}"
-DEFAULT_ALLOWED_HOSTS = ("archive.org",)
+# archive.org: Georgia Statutes. The S3 host: CourtListener bulk data (a public bucket).
+COURTLISTENER_S3_HOST = "com-courtlistener-storage.s3-us-west-2.amazonaws.com"
+DEFAULT_ALLOWED_HOSTS = ("archive.org", COURTLISTENER_S3_HOST)
 MAX_REDIRECTS = 5
 MAX_RETRY_AFTER_SECONDS = 120.0
 CHUNK_SIZE = 1024 * 1024
+CONTENT_RANGE_RE = re.compile(r"^bytes (\d+)-(\d+)/(\d+|\*)$")
 
 
 class NetworkError(IngestError):
@@ -113,6 +117,71 @@ class PoliteClient:
 
         return self._with_retries(url, read)
 
+    def get_text(self, url: str) -> str:
+        def read(response: httpx.Response) -> str:
+            response.read()
+            return response.text
+
+        return self._with_retries(url, read)
+
+    def download_sized(self, url: str, dest: Path, size: int) -> bool:
+        """Download `url` to `dest`, checking that it has exactly `size` bytes.
+
+        Returns False if `dest` already exists with that size (nothing downloaded). The
+        body goes to `<dest>.part`. A `.part` left by an interrupted run is resumed with
+        an HTTP Range request when the server answers 206 with a matching Content-Range;
+        a 200 answer restarts it from zero. The `.part` is renamed only when its size
+        equals `size`. A size mismatch removes it; a network failure keeps it, so the
+        next run resumes.
+        """
+        if dest.is_file() and dest.stat().st_size == size:
+            return False
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        part = dest.with_name(dest.name + ".part")
+        if part.is_file() and part.stat().st_size > size:
+            part.unlink()
+
+        def offset() -> int:
+            return part.stat().st_size if part.is_file() else 0
+
+        def headers() -> dict[str, str]:
+            start = offset()
+            return {"Range": f"bytes={start}-"} if 0 < start < size else {}
+
+        def write(response: httpx.Response) -> None:
+            start = offset()
+            append = False
+            if response.status_code == 206:
+                match = CONTENT_RANGE_RE.match(response.headers.get("Content-Range", ""))
+                if (
+                    start == 0
+                    or match is None
+                    or int(match.group(1)) != start
+                    or match.group(3) not in (str(size), "*")
+                ):
+                    # Not the range that was asked for: drop the partial file, start over.
+                    part.unlink(missing_ok=True)
+                    raise _Retryable("unexpected Content-Range")
+                append = True
+            written = start if append else 0
+            with part.open("ab" if append else "wb") as fh:
+                # Unbuffered, so every byte received before an interruption is kept.
+                for chunk in response.iter_bytes():
+                    written += len(chunk)
+                    fh.write(chunk)
+                    if written > size:
+                        break
+
+        if offset() < size:
+            self._with_retries(url, write, headers=headers, ok_statuses=(200, 206))
+        actual = offset()
+        if actual != size:
+            part.unlink(missing_ok=True)
+            got = f"more than {size}" if actual > size else str(actual)
+            raise IngestError(f"size mismatch for {dest.name}: expected {size} bytes, got {got}")
+        part.replace(dest)
+        return True
+
     def download(self, url: str, dest: Path, md5: str) -> bool:
         """Download `url` to `dest`, verifying its md5.
 
@@ -161,10 +230,17 @@ class PoliteClient:
                 self._sleep(wait)
         self._last_request = self._clock()
 
-    def _with_retries[T](self, url: str, handle: Callable[[httpx.Response], T]) -> T:
+    def _with_retries[T](
+        self,
+        url: str,
+        handle: Callable[[httpx.Response], T],
+        *,
+        headers: Callable[[], dict[str, str]] | None = None,
+        ok_statuses: tuple[int, ...] = (200,),
+    ) -> T:
         for attempt in range(1, self.max_attempts + 1):
             try:
-                return self._attempt(url, handle)
+                return self._attempt(url, handle, headers, ok_statuses)
             except _Retryable as exc:
                 if attempt == self.max_attempts:
                     raise NetworkError(
@@ -176,13 +252,20 @@ class PoliteClient:
                 self._sleep(delay)
         raise AssertionError("unreachable")  # pragma: no cover
 
-    def _attempt[T](self, url: str, handle: Callable[[httpx.Response], T]) -> T:
+    def _attempt[T](
+        self,
+        url: str,
+        handle: Callable[[httpx.Response], T],
+        headers: Callable[[], dict[str, str]] | None,
+        ok_statuses: tuple[int, ...],
+    ) -> T:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             self._check_url(current)
             self._wait_turn()
             try:
-                request = self._client.build_request("GET", current)
+                extra = headers() if headers is not None else None
+                request = self._client.build_request("GET", current, headers=extra)
                 response = self._client.send(request, stream=True)
             except httpx.TransportError as exc:
                 raise _Retryable(type(exc).__name__) from exc
@@ -197,7 +280,7 @@ class PoliteClient:
                 if status == 429 or status >= 500:
                     delay = _retry_after_seconds(response.headers.get("Retry-After"), self._now)
                     raise _Retryable(f"HTTP {status}", delay)
-                if status != 200:
+                if status not in ok_statuses:
                     raise NetworkError(f"{current} returned HTTP {status}")
                 try:
                     return handle(response)

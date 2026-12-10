@@ -200,3 +200,131 @@ def test_redirect_off_archive_org_is_refused(tmp_path, location):
     with pytest.raises(NetworkError, match="not an allowed host"):
         client.download(URL, tmp_path / "f.odt", body_md5())
     assert list(tmp_path.iterdir()) == []
+
+
+# --- Milestone 3, AC2: size-checked, resumable downloads from the CourtListener bucket ---
+
+S3_URL = "https://com-courtlistener-storage.s3-us-west-2.amazonaws.com/bulk-data/opinions.csv.bz2"
+DATA = bytes(range(256)) * 8  # 2048 synthetic bytes
+
+
+def ranged(data, *, status=206, content_range=None, log=None):
+    def handler(request):
+        if log is not None:
+            log.append(request.headers.get("Range"))
+        wanted = request.headers.get("Range")
+        if not wanted:
+            return httpx.Response(200, content=data)
+        first = int(wanted.removeprefix("bytes=").rstrip("-"))
+        header = content_range or f"bytes {first}-{len(data) - 1}/{len(data)}"
+        if status == 200:
+            return httpx.Response(200, content=data)
+        return httpx.Response(206, content=data[first:], headers={"Content-Range": header})
+
+    return handler
+
+
+def test_sized_download_writes_file(tmp_path):
+    client, _ = client_for(ranged(DATA))
+    dest = tmp_path / "f.bz2"
+    assert client.download_sized(S3_URL, dest, len(DATA)) is True
+    assert dest.read_bytes() == DATA
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+def test_sized_download_resumes_with_range(tmp_path):
+    log = []
+    dest = tmp_path / "f.bz2"
+    (tmp_path / "f.bz2.part").write_bytes(DATA[:700])
+    client, _ = client_for(ranged(DATA, log=log))
+    assert client.download_sized(S3_URL, dest, len(DATA)) is True
+    assert log == ["bytes=700-"]
+    assert dest.read_bytes() == DATA
+
+
+def test_sized_download_restarts_on_200(tmp_path):
+    dest = tmp_path / "f.bz2"
+    (tmp_path / "f.bz2.part").write_bytes(b"x" * 700)
+    client, _ = client_for(ranged(DATA, status=200))
+    assert client.download_sized(S3_URL, dest, len(DATA)) is True
+    assert dest.read_bytes() == DATA
+
+
+def test_sized_download_restarts_on_wrong_content_range(tmp_path):
+    log = []
+    dest = tmp_path / "f.bz2"
+    (tmp_path / "f.bz2.part").write_bytes(DATA[:700])
+    client, _ = client_for(ranged(DATA, content_range="bytes 5-2047/2048", log=log))
+    assert client.download_sized(S3_URL, dest, len(DATA)) is True
+    assert log == ["bytes=700-", None]
+    assert dest.read_bytes() == DATA
+
+
+def test_sized_download_resumes_after_interruption(tmp_path):
+    calls = []
+
+    class Broken(httpx.SyncByteStream):
+        def __iter__(self):
+            yield DATA[:1000]
+            raise httpx.ReadError("synthetic interruption")
+
+    def handler(request):
+        calls.append(request.headers.get("Range"))
+        if len(calls) == 1:
+            return httpx.Response(200, stream=Broken())
+        return ranged(DATA)(request)
+
+    client, _ = client_for(handler)
+    dest = tmp_path / "f.bz2"
+    assert client.download_sized(S3_URL, dest, len(DATA)) is True
+    assert calls == [None, "bytes=1000-"]
+    assert dest.read_bytes() == DATA
+
+
+def test_sized_download_failure_keeps_part_for_next_run(tmp_path):
+    class Broken(httpx.SyncByteStream):
+        def __iter__(self):
+            yield DATA[:1000]
+            raise httpx.ReadError("synthetic interruption")
+
+    client, _ = client_for(lambda r: httpx.Response(200, stream=Broken()), max_attempts=1)
+    dest = tmp_path / "f.bz2"
+    with pytest.raises(NetworkError):
+        client.download_sized(S3_URL, dest, len(DATA))
+    assert not dest.exists()
+    assert (tmp_path / "f.bz2.part").stat().st_size == 1000
+
+
+@pytest.mark.parametrize("body", [DATA[:-1], DATA + b"extra"])
+def test_sized_download_size_mismatch_leaves_no_file(tmp_path, body):
+    client, _ = client_for(lambda r: httpx.Response(200, content=body))
+    with pytest.raises(IngestError, match="size mismatch for f.bz2"):
+        client.download_sized(S3_URL, tmp_path / "f.bz2", len(DATA))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_sized_download_skips_complete_file(tmp_path):
+    calls = []
+    dest = tmp_path / "f.bz2"
+    dest.write_bytes(DATA)
+    client, _ = client_for(lambda r: calls.append(1) or httpx.Response(500))
+    assert client.download_sized(S3_URL, dest, len(DATA)) is False
+    assert calls == []
+
+
+def test_get_text():
+    client, _ = client_for(lambda r: httpx.Response(200, text="<xml/>"))
+    assert client.get_text(S3_URL) == "<xml/>"
+
+
+def test_s3_host_allowed_others_refused():
+    client, _ = client_for(lambda r: httpx.Response(200, text="ok"))
+    assert client.get_text(S3_URL) == "ok"
+    for url in (
+        "https://s3-us-west-2.amazonaws.com/other-bucket/x",
+        "https://other-bucket.s3-us-west-2.amazonaws.com/x",
+        "http://com-courtlistener-storage.s3-us-west-2.amazonaws.com/x",
+        "https://www.courtlistener.com/api/rest/v4/search/",
+    ):
+        with pytest.raises(NetworkError, match="not an allowed host"):
+            client.get_text(url)
