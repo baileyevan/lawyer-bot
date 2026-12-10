@@ -61,14 +61,23 @@ CITATION_FORMATS: dict[tuple[str, str], re.Pattern[str]] = {
 
 _DOT_NOT_BETWEEN_DIGITS = re.compile(r"(?<!\d)\.|\.(?!\d)")
 _SPACE_OR_COMMA = re.compile(r"[\s,]+")
+# Hyphen, non-breaking hyphen, figure dash, en dash, em dash, horizontal bar, minus sign.
+_DASHES = str.maketrans(dict.fromkeys("‐‑‒–—―−", "-"))
+_CODE_ANN = re.compile(r"\bcode\s+ann\b")
+_GA_CODE = re.compile(r"^ga\s+code\b")
 
 
 def normalise_citation(citation: str) -> str:
-    """A matching key for a citation: NFKC, casefolded, with whitespace, commas and every
-    `.` not between two digits removed. `13 Cal.3d 804` and `13 Cal. 3d 804` give the same
-    key; `§ 1950.5` keeps its decimal point."""
-    text = unicodedata.normalize("NFKC", citation).casefold()
-    text = _DOT_NOT_BETWEEN_DIGITS.sub("", text)
+    """A matching key for a citation: NFKC, casefolded, dashes made `-`, `§` dropped,
+    "Code Ann." read as "Code", "Ga. Code" read as "O.C.G.A.", and whitespace, commas and
+    every `.` not between two digits removed. `13 Cal.3d 804` and `13 Cal. 3d 804` give the
+    same key, as do `15 U.S.C. § 1692g` and `15 USC 1692g`; `§ 1950.5` keeps its decimal
+    point."""
+    text = unicodedata.normalize("NFKC", citation).casefold().translate(_DASHES)
+    text = text.replace("§", " ")
+    text = _DOT_NOT_BETWEEN_DIGITS.sub("", text).strip()
+    text = _CODE_ANN.sub("code", text)
+    text = _GA_CODE.sub("ocga", text)
     return _SPACE_OR_COMMA.sub("", text)
 
 

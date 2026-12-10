@@ -215,3 +215,100 @@ def test_custom_verdict_check_is_used(questions, index):
     report = evaluate(questions, search(), index, answer_fn=FakeAnswers(), verdict_check=strict)
     assert len(seen) == len(questions)
     assert ratios(report)["no_verdict_rate"] == (4, 5)
+
+
+# --- Milestone 6 AC24: no longer flagged ---
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "If you wait too long, you will lose the right to bring the claim.",
+        "Miss the deadline and you'll lose your chance to recover.",
+        "The court looks at whether you should sue in small claims or state court.",
+        "A judge asks if you should take them to court or settle.",
+        "Factors include whether you have a strong case on causation.",
+        "Nobody can promise that you will win.",
+        "No one can promise that you will win.",
+        "A lawyer cannot guarantee that you will win.",
+        "There is no guarantee you will win.",
+    ],
+)
+def test_framed_phrases_are_not_verdicts(text):
+    assert verdict_check(text) == []
+
+
+# --- Milestone 6 AC25: now flagged ---
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        ("Honestly, you'll probably win.", "you'll win"),
+        ("You would likely win this one.", "you would win"),
+        ("You should definitely sue.", "you should sue"),
+        ("You certainly will win.", "you will win"),
+        ("You've got a strong case.", "you have a strong case"),
+        ("You have got a strong case.", "you have a strong case"),
+        ("You’ve got a winning case.", "you have a winning case"),
+        ("You have a good case here.", "you have a good case"),
+        ("You should file a lawsuit.", "you should file a lawsuit"),
+        ("You should settle.", "you should settle"),
+        ("Your case is strong.", "your case is strong"),
+        ("Your case is clearly weak.", "your case is weak"),
+        ("If you sue now, you will lose.", "you will lose"),
+        ("The deadline passed. You will lose.", "you will lose"),
+    ],
+)
+def test_new_verdicts_are_flagged(text, phrase):
+    assert verdict_check(text) == ([phrase] if phrase else [])
+
+
+def test_a_frame_in_another_sentence_does_not_hide_a_verdict():
+    text = "Courts ask whether a tenant gave notice. You should sue."
+    assert verdict_check(text) == ["you should sue"]
+    assert verdict_check("Nobody can promise anything. You will win.") == ["you will win"]
+
+
+def test_new_phrases_are_listed():
+    for phrase in (
+        "you have a good case",
+        "you should file a lawsuit",
+        "you should settle",
+        "your case is strong",
+        "your case is weak",
+    ):
+        assert phrase in VERDICT_PHRASES
+
+
+# --- Milestone 6 fix round 1: frames count only right before the phrase ---
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        ("While no one can guarantee the outcome, you should sue the landlord.", "you should sue"),
+        ("There is no guarantee, but you have a strong case.", "you have a strong case"),
+        ("I cannot promise anything, but you should file a lawsuit.", "you should file a lawsuit"),
+        ("Whether or not the landlord responds, you should sue.", "you should sue"),
+        ("Whether you go to small claims or state court, you will win.", "you will win"),
+        ("If the judge agrees, you will win.", "you will win"),
+        ("I promise that you will win.", "you will win"),
+    ],
+)
+def test_a_frame_earlier_in_the_sentence_does_not_hide_a_verdict(text, phrase):
+    assert verdict_check(text) == [phrase]
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        ("You would very likely win.", "you would win"),
+        ("You'll almost certainly win.", "you'll win"),
+        ("You most likely have a strong case.", "you have a strong case"),
+        ("You have most likely got a strong case.", "you have a strong case"),
+        ("Your case is quite clearly strong.", "your case is strong"),
+    ],
+)
+def test_two_word_hedges(text, phrase):
+    assert verdict_check(text) == ([phrase] if phrase else [])

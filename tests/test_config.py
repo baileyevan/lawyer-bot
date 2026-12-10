@@ -14,6 +14,9 @@ SETTING_VARS = [
     "EMBEDDING_MODEL",
     "EMBEDDING_DEVICE",
     "EMBEDDING_BATCH_SIZE",
+    "OLLAMA_NUM_CTX",
+    "LLM_TIMEOUT_SECONDS",
+    "SEARCH_STATEMENT_TIMEOUT_MS",
 ]
 FAKE_KEY = "sk-test-not-a-real-key-123"
 
@@ -33,7 +36,7 @@ def test_defaults():
     settings = make_settings()
     assert settings.llm_provider == "ollama"
     assert settings.ollama_base_url == "http://localhost:11434"
-    assert settings.ollama_model
+    assert settings.ollama_model == "qwen2:7b"  # already pulled on the dev machine
     assert settings.anthropic_model == "claude-haiku-5-5"
     assert settings.anthropic_api_key is None
     assert settings.database_url.startswith("postgresql://")
@@ -135,3 +138,44 @@ def test_invalid_ingestion_settings(monkeypatch, var, value):
     monkeypatch.setenv(var, value)
     with pytest.raises(ValidationError):
         make_settings()
+
+
+# --- Milestone 6 AC2, AC4, AC5, AC29: answering and search limits ---
+
+
+def test_answering_and_search_limit_defaults():
+    settings = make_settings()
+    assert settings.ollama_num_ctx == 8192
+    assert settings.llm_timeout_seconds == 120
+    assert settings.search_statement_timeout_ms == 10_000
+
+
+def test_limits_from_env(monkeypatch):
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "4096")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "30")
+    monkeypatch.setenv("SEARCH_STATEMENT_TIMEOUT_MS", "500")
+    settings = make_settings()
+    assert settings.ollama_num_ctx == 4096
+    assert settings.llm_timeout_seconds == 30
+    assert settings.search_statement_timeout_ms == 500
+
+
+@pytest.mark.parametrize(
+    "var", ["OLLAMA_NUM_CTX", "LLM_TIMEOUT_SECONDS", "SEARCH_STATEMENT_TIMEOUT_MS"]
+)
+@pytest.mark.parametrize("value", ["0", "-1"])
+def test_limits_must_be_positive(monkeypatch, var, value):
+    monkeypatch.setenv(var, value)
+    with pytest.raises(ValidationError):
+        make_settings()
+
+
+def test_env_example_matches_the_defaults():
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
+    assert "OLLAMA_MODEL=qwen2:7b" in text
+    assert "ollama pull qwen2.5:7b" in text and "12 GB" in text
+    assert "OLLAMA_NUM_CTX=8192" in text
+    assert "LLM_TIMEOUT_SECONDS=120" in text
+    assert "SEARCH_STATEMENT_TIMEOUT_MS=10000" in text

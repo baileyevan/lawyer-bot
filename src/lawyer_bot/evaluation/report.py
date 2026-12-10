@@ -8,7 +8,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 from lawyer_bot.evaluation.runner import (
@@ -35,6 +35,16 @@ class RunInfo:
     question_file: str
     state_filter: str | None = None
     git_commit: str | None = None
+
+    @property
+    def question_file_name(self) -> str:
+        """The file name only, never the folders it is in."""
+        return _file_name(self.question_file)
+
+
+def _file_name(path: str) -> str:
+    # Both separators, whatever the platform, so no folder name can slip through.
+    return PurePath(path.replace("\\", "/")).name
 
 
 def _number(value: float | None) -> str:
@@ -146,11 +156,15 @@ def format_report(report: EvalReport, info: RunInfo | None = None) -> str:
     lines += _table(_headers(report.k), [_cells(label, g) for label, g in _groups(report)])
 
     if report.answer_metrics is not None:
-        lines += ["", "Answer metrics"]
+        lines += ["", "Answer metrics (questions with an answer error are left out)"]
         lines += _table(
             ["metric", "value"],
             [[name, _ratio(report.answer_metrics[name])] for name in ANSWER_METRICS],
         )
+        lines.append(f"answer errors: {report.answer_errors}")
+        for result in report.results:
+            if result.answer is not None and result.answer.error:
+                lines.append(f"  {result.question.id}  {result.answer.error}")
 
     misses = report.misses
     lines += ["", f"Misses: {counts['misses']} available expected Authorities not in the top k"]
@@ -237,6 +251,7 @@ def _result_json(result: QuestionResult) -> dict[str, Any]:
             "verdicts": list(result.answer.verdicts),
             "grounded_citations": result.answer.grounded_citations,
             "cites_expected": result.answer.cites_expected,
+            "error": result.answer.error,
         }
     return record
 
@@ -258,7 +273,7 @@ def to_json(report: EvalReport, info: RunInfo | None = None) -> dict[str, Any]:
     return {
         "run": {
             "started_at": info.started_at.isoformat() if info else None,
-            "question_file": info.question_file if info else None,
+            "question_file": info.question_file_name if info else None,
             "state_filter": info.state_filter if info else None,
             "git_commit": info.git_commit if info else None,
             "k": report.k,
@@ -272,6 +287,7 @@ def to_json(report: EvalReport, info: RunInfo | None = None) -> dict[str, Any]:
             "by_question_type": [_group_json(g) for g in report.by_question_type],
         },
         "answer_metrics": answers,
+        "answer_errors": report.answer_errors if report.answer_metrics is not None else None,
         "not_loaded": [
             {
                 "question_id": item.question_id,
@@ -303,6 +319,7 @@ def to_markdown(report: EvalReport, info: RunInfo | None = None) -> str:
     lines = ["# Retrieval evaluation", ""]
     if info is not None:
         lines.append(f"- Run: {info.started_at.strftime('%Y-%m-%d %H:%M:%S')} UTC")
+        lines.append(f"- Question file: {info.question_file_name}")
         lines.append(f"- State filter: {info.state_filter or 'all'}")
         if info.git_commit:
             lines.append(f"- Commit: `{info.git_commit}`")
@@ -329,6 +346,10 @@ def to_markdown(report: EvalReport, info: RunInfo | None = None) -> str:
             ["metric", "value"],
             [[name, _ratio(report.answer_metrics[name])] for name in ANSWER_METRICS],
         )
+        lines += [
+            "",
+            f"Answer errors: {report.answer_errors} (left out of every answer metric).",
+        ]
     lines += [
         "",
         "## Not loaded",

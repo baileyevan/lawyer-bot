@@ -1,0 +1,107 @@
+"""The user's state (brief R18, R19): the 50 states and DC, and which are Covered States."""
+
+import re
+from dataclasses import dataclass
+
+from lawyer_bot.retrieval import COVERED_STATES
+
+STATE_NAMES: dict[str, str] = {
+    "AL": "Alabama",
+    "AK": "Alaska",
+    "AZ": "Arizona",
+    "AR": "Arkansas",
+    "CA": "California",
+    "CO": "Colorado",
+    "CT": "Connecticut",
+    "DE": "Delaware",
+    "DC": "District of Columbia",
+    "FL": "Florida",
+    "GA": "Georgia",
+    "HI": "Hawaii",
+    "ID": "Idaho",
+    "IL": "Illinois",
+    "IN": "Indiana",
+    "IA": "Iowa",
+    "KS": "Kansas",
+    "KY": "Kentucky",
+    "LA": "Louisiana",
+    "ME": "Maine",
+    "MD": "Maryland",
+    "MA": "Massachusetts",
+    "MI": "Michigan",
+    "MN": "Minnesota",
+    "MS": "Mississippi",
+    "MO": "Missouri",
+    "MT": "Montana",
+    "NE": "Nebraska",
+    "NV": "Nevada",
+    "NH": "New Hampshire",
+    "NJ": "New Jersey",
+    "NM": "New Mexico",
+    "NY": "New York",
+    "NC": "North Carolina",
+    "ND": "North Dakota",
+    "OH": "Ohio",
+    "OK": "Oklahoma",
+    "OR": "Oregon",
+    "PA": "Pennsylvania",
+    "RI": "Rhode Island",
+    "SC": "South Carolina",
+    "SD": "South Dakota",
+    "TN": "Tennessee",
+    "TX": "Texas",
+    "UT": "Utah",
+    "VT": "Vermont",
+    "VA": "Virginia",
+    "WA": "Washington",
+    "WV": "West Virginia",
+    "WI": "Wisconsin",
+    "WY": "Wyoming",
+}
+
+# Other names people type for DC.
+_ALIASES = {"washington dc": "DC", "washington d c": "DC", "d c": "DC"}
+
+
+@dataclass(frozen=True)
+class Jurisdiction:
+    """The selected state: its code, its name and whether it is a Covered State."""
+
+    code: str
+    name: str
+    covered: bool
+
+
+# What `parse_state` returns: the state the user chose.
+StateChoice = Jurisdiction
+
+
+def _key(text: str) -> str:
+    return re.sub(r"\s+", " ", text.replace(".", " ")).strip().casefold()
+
+
+_BY_KEY: dict[str, str] = {
+    **{_key(name): code for code, name in STATE_NAMES.items()},
+    **{code.casefold(): code for code in STATE_NAMES},
+    **_ALIASES,
+}
+
+
+def jurisdiction(code: str) -> Jurisdiction:
+    """The Jurisdiction for a two-letter state code (any case). Raises KeyError."""
+    code = code.strip().upper()
+    return Jurisdiction(code=code, name=STATE_NAMES[code], covered=code in COVERED_STATES)
+
+
+def parse_state(text: str) -> StateChoice | None:
+    """The state named by `text` (two-letter code or full name, any case, surrounding
+    spaces and a trailing period ignored), or None."""
+    if not isinstance(text, str) or len(text) > 40:
+        return None
+    stripped = text.strip()
+    if stripped.endswith("."):
+        stripped = stripped[:-1]
+    if "." in stripped and _key(stripped) not in _ALIASES:
+        return None
+    code = _BY_KEY.get(_key(stripped))
+    return jurisdiction(code) if code else None

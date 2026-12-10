@@ -444,3 +444,23 @@ def test_indexes_build_over_loaded_data_without_changing_it(conn):
 def test_view_is_unchanged(conn):
     definition = conn.execute("SELECT pg_get_viewdef('retrievable_piece')").fetchone()[0]
     assert "overruled" in definition and "piece p" in definition
+
+
+# --- Milestone 6 AC29: the statement timeout fires ---
+
+
+def test_statement_timeout_cancels_a_slow_statement(conn):
+    before = conn.execute("SHOW statement_timeout").fetchone()[0]
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        with store.statement_timeout(conn, 1):
+            conn.execute("SELECT pg_sleep(1)")
+    assert isinstance(psycopg.errors.QueryCanceled("x"), psycopg.Error)
+    assert conn.execute("SHOW statement_timeout").fetchone()[0] == before  # SET LOCAL only
+
+
+def test_search_runs_under_the_statement_timeout(conn):
+    add_piece(conn, add_authority(conn, "A"), "deposit", angle=0)
+    results = search(
+        conn, "deposit", state="GA", embedder=QueryEmbedder(unit(0)), statement_timeout_ms=5000
+    )
+    assert citations(results) == ["A"]

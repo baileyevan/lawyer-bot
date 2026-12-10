@@ -2,8 +2,9 @@
 
 `load_question_set()` reads the packaged `test_set.toml`. `evaluate(questions, search_fn,
 corpus, k=..., answer_fn=...)` scores retrieval against each question's expected
-Authorities; the answer metrics stay "not available" until an `AnswerFn` is supplied
-(Milestone 6). Run it with `python -m lawyer_bot.evaluation {validate,run}`.
+Authorities; the answer metrics stay "not available" unless an `AnswerFn` is supplied
+(`lawyer_bot.answering.make_answer_fn`, or `run --answers`). Run it with
+`python -m lawyer_bot.evaluation {validate,run}`.
 Importing this package loads no embedding model.
 """
 

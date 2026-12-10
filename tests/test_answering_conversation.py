@@ -1,0 +1,333 @@
+"""Milestone 6 AC19, AC20, AC22, AC23, AC30: the conversation, Intake, errors, no storage."""
+
+import re
+from pathlib import Path
+
+import psycopg
+import pytest
+
+from fixtures.answering import (
+    DEPOSIT,
+    GOOD_DIRECT,
+    FakeProvider,
+    FakeSearchFn,
+    assessment_reply,
+    make_answerer,
+    point,
+)
+from lawyer_bot.answering import Answerer, Conversation, LlmError, make_answer_fn
+from lawyer_bot.answering.conversation import STATE_QUESTION
+from lawyer_bot.answering.intake import GENERIC_INTAKE_QUESTIONS, INTAKE_QUESTIONS
+from lawyer_bot.embedding import EmbeddingSetupError
+from lawyer_bot.retrieval import QueryError
+
+PACKAGE = Path(__file__).resolve().parents[1] / "src" / "lawyer_bot" / "answering"
+CHAT = PACKAGE.parent / "chat.py"
+
+QUESTION = "How long does a landlord in Georgia have to return a security deposit?"
+SITUATION = "My landlord kept my whole deposit and never gave me a list of damages."
+ASSESSMENT = assessment_reply(
+    elements=[point("A landlord must return the deposit.", "S1")],
+    deadlines=[point("The landlord has one month.", "S1")],
+)
+
+
+def conversation(*replies, results=None, error=None, state="GA"):
+    answerer, search, provider = make_answerer(*replies, results=results, error=error)
+    conv = Conversation(answerer)
+    if state:
+        conv.send(state)
+    return conv, search, provider
+
+
+# --- AC19: the state ---
+
+
+@pytest.mark.parametrize("first", [QUESTION, "hello there", "", "/skip"])
+def test_every_reply_asks_for_the_state_until_it_is_set(first):
+    conv, search, provider = conversation(state=None)
+    reply = conv.send(first)
+    assert STATE_QUESTION in reply.text
+    assert conv.state is None and search.calls == [] and provider.calls == []
+
+
+def test_a_state_name_sets_it():
+    conv, _, _ = conversation(state=None)
+    reply = conv.send("georgia")
+    assert conv.state.code == "GA" and "Georgia" in reply.text
+    assert reply.answer is None
+
+
+def test_state_command_changes_the_state_and_cancels_intake():
+    conv, _, provider = conversation(ASSESSMENT)
+    assert conv.send(SITUATION).asked_intake
+    reply = conv.send("/state tx")
+    assert conv.state.code == "TX" and not conv.intake_pending
+    assert "Texas" in reply.text
+    conv.send("/state California")
+    assert conv.state.code == "CA"
+    assert provider.calls == []
+
+
+def test_state_command_with_junk_keeps_the_state():
+    conv, _, _ = conversation()
+    reply = conv.send("/state Narnia")
+    assert conv.state.code == "GA" and "don't recognise" in reply.text
+
+
+def test_uncovered_state_is_named_plainly():
+    conv, _, _ = conversation(state=None)
+    reply = conv.send("OH")
+    assert conv.state.code == "OH" and not conv.state.covered
+    assert "Ohio is not a Covered State" in reply.text
+    assert "General, may differ in your state" in reply.text
+
+
+def test_uncovered_state_answers_search_federal_only():
+    conv, search, _ = conversation(results=[], state="Ohio")
+    reply = conv.send(QUESTION)
+    assert search.calls[0][1] is None
+    assert reply.declined and "Ohio is not a Covered State" in reply.text
+
+
+def test_new_clears_everything():
+    conv, _, _ = conversation()
+    conv.send(SITUATION)
+    reply = conv.send("/new")
+    assert conv.state is None and not conv.intake_pending
+    assert STATE_QUESTION in reply.text
+
+
+# --- AC20: routing per turn ---
+
+
+def test_question_gets_a_direct_answer_without_intake():
+    conv, search, provider = conversation(GOOD_DIRECT)
+    reply = conv.send(QUESTION)
+    assert not reply.asked_intake and not reply.declined
+    assert reply.answer.kind == "direct"
+    assert provider.calls[0]["max_tokens"] > 0 and len(search.calls) == 1
+
+
+def test_question_wanting_an_assessment_gets_one_without_replies():
+    conv, _, provider = conversation(ASSESSMENT)
+    reply = conv.send("Is it worth suing a landlord over a deposit?")
+    assert reply.answer.kind == "issue_assessment" and not reply.asked_intake
+    assert "FOLLOW-UP" not in provider.calls[0]["messages"][0].content
+
+
+def test_situation_starts_intake_without_the_model():
+    conv, search, provider = conversation(ASSESSMENT)
+    reply = conv.send(SITUATION)
+    assert reply.asked_intake is True and reply.answer is None
+    assert search.calls == [] and provider.calls == []
+    numbered = re.findall(r"^(\d)\. ", reply.text, re.MULTILINE)
+    assert 2 <= len(numbered) <= 4
+    for question in INTAKE_QUESTIONS["landlord_tenant"]:
+        assert question in reply.text
+    assert "/skip" in reply.text
+
+
+def test_unknown_practice_area_uses_the_generic_three():
+    conv, _, _ = conversation()
+    reply = conv.send("I signed something last week and now I regret it.")
+    assert reply.asked_intake
+    assert all(q in reply.text for q in GENERIC_INTAKE_QUESTIONS)
+    assert len(GENERIC_INTAKE_QUESTIONS) == 3
+
+
+def test_every_template_has_three_or_four_questions():
+    assert set(INTAKE_QUESTIONS) == {
+        "personal_injury",
+        "landlord_tenant",
+        "debt_consumer",
+        "employment",
+    }
+    assert all(3 <= len(questions) <= 4 for questions in INTAKE_QUESTIONS.values())
+
+
+def test_intake_replies_give_the_assessment_and_no_second_round():
+    conv, search, provider = conversation(ASSESSMENT)
+    conv.send(SITUATION)
+    reply = conv.send("Last month. I have the lease. I am also hurt and upset.")
+    assert reply.answer.kind == "issue_assessment" and not reply.asked_intake
+    assert search.calls[0][0] == SITUATION
+    user = provider.calls[0]["messages"][0].content
+    assert "I have the lease" in user and "Questions asked:" in user
+    assert not conv.intake_pending
+    assert "Elements of the likely claim" in reply.text
+
+
+def test_skip_gives_the_assessment_from_the_situation_alone():
+    conv, search, provider = conversation(ASSESSMENT)
+    conv.send(SITUATION)
+    reply = conv.send("/skip")
+    assert reply.answer.kind == "issue_assessment"
+    assert "FOLLOW-UP" not in provider.calls[0]["messages"][0].content
+    assert not conv.intake_pending
+
+
+def test_skip_without_intake_says_so():
+    conv, _, provider = conversation()
+    assert "no follow-up questions" in conv.send("/skip").text
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize("pending", [False, True])
+def test_out_of_scope_declines_at_any_point(pending):
+    conv, search, provider = conversation()
+    if pending:
+        conv.send(SITUATION)
+    reply = conv.send("I got a speeding ticket. Can I fight it?")
+    assert reply.declined and reply.answer.decline_reason == "out_of_scope"
+    assert not conv.intake_pending
+    assert search.calls == [] and provider.calls == []
+
+
+def test_later_situation_starts_a_new_intake():
+    conv, _, _ = conversation(ASSESSMENT)
+    conv.send(SITUATION)
+    conv.send("/skip")
+    assert conv.send("My boss fired me yesterday.").asked_intake
+
+
+def test_too_long_message_is_refused():
+    conv, search, _ = conversation()
+    reply = conv.send("x" * 1001)
+    assert "1,000" in reply.text and search.calls == []
+
+
+def test_unknown_command_lists_the_commands():
+    conv, _, _ = conversation()
+    text = conv.send("/frobnicate").text
+    assert "/state" in text and "/skip" in text and "/new" in text
+
+
+# --- AC22: the error boundary ---
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (LlmError("the answering model at http://x is not reachable"), "not reachable right now"),
+        (RuntimeError("SECRET"), "Something went wrong"),
+    ],
+)
+def test_provider_errors_become_fixed_declines(error, message):
+    conv, _, _ = conversation(error)
+    reply = conv.send(QUESTION)
+    assert reply.declined and reply.answer.decline_reason == "error"
+    assert message in reply.text
+    assert "SECRET" not in reply.text and "http://x" not in reply.text
+    assert "Traceback" not in reply.text
+    assert reply.error is error
+    assert "SECRET" not in repr(reply)
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (QueryError("the query contains SECRET"), "can't be searched"),
+        (psycopg.OperationalError("SECRET password"), "The search failed."),
+        (EmbeddingSetupError("SECRET model"), "search model is not set up"),
+        (ValueError("SECRET"), "Something went wrong"),
+    ],
+)
+def test_search_errors_become_fixed_declines(error, message):
+    conv, _, _ = conversation(error=error)
+    reply = conv.send(QUESTION)
+    assert reply.answer.decline_reason == "error" and message in reply.text
+    assert "SECRET" not in reply.text
+
+
+def test_nul_in_intake_replies_is_a_query_error_decline():
+    conv, _, provider = conversation(ASSESSMENT)
+    conv.send(SITUATION)
+    reply = conv.send("bad\x00reply")
+    assert "can't be searched" in reply.text and provider.calls == []
+
+
+def test_error_during_intake_does_not_leave_it_pending():
+    conv, _, _ = conversation(RuntimeError("boom"))
+    conv.send(SITUATION)
+    conv.send("Last week.")
+    assert not conv.intake_pending
+
+
+def test_send_never_raises_on_odd_input():
+    conv, _, _ = conversation()
+    assert conv.send(None).text
+
+
+# --- AC23: R5, nothing stored or logged ---
+
+
+def _code_files():
+    return [*PACKAGE.glob("*.py")]
+
+
+@pytest.mark.parametrize("needle", ["open(", "write_text", "write_bytes", "logging", "print("])
+def test_answering_package_writes_and_logs_nothing(needle):
+    found = [path.name for path in _code_files() if needle in path.read_text(encoding="utf-8")]
+    assert found == []
+
+
+def test_chat_writes_no_files_and_does_not_log():
+    text = CHAT.read_text(encoding="utf-8")
+    for needle in ("open(", "write_text", "write_bytes", "logging"):
+        assert needle not in text
+
+
+def test_history_lives_only_in_instance_attributes():
+    conv, _, _ = conversation()
+    conv.send(SITUATION)
+    assert set(vars(conv)) == {"_answerer", "state", "_pending"}
+    assert SITUATION in repr(vars(conv)["_pending"])
+    conv.send("/new")
+    assert conv._pending is None
+
+
+# --- AC30: the evaluation adapter ---
+
+
+def test_answer_fn_direct_question():
+    answerer, search, _ = make_answerer(GOOD_DIRECT)
+    result = make_answer_fn(answerer)(QUESTION, "GA")
+    assert search.calls[0][1] == "GA"
+    assert result.cited_citations == [DEPOSIT]
+    assert (result.declined, result.asked_intake) == (False, False)
+    assert "Law current as of" in result.text
+
+
+def test_answer_fn_skips_intake_and_scores_the_assessment():
+    answerer, _, provider = make_answerer(ASSESSMENT)
+    result = make_answer_fn(answerer)(SITUATION, "TX")
+    assert result.asked_intake is True and result.declined is False
+    assert result.cited_citations == [DEPOSIT]
+    assert len(provider.calls) == 1
+
+
+def test_answer_fn_out_of_scope_declines():
+    answerer, _, _ = make_answerer()
+    result = make_answer_fn(answerer)("How is child custody decided in a divorce?", "CA")
+    assert result.declined is True and result.cited_citations == []
+
+
+def test_answer_fn_uses_a_fresh_conversation_each_time():
+    answerer, _, _ = make_answerer(ASSESSMENT)
+    answer_fn = make_answer_fn(answerer)
+    assert answer_fn(SITUATION, "GA").asked_intake
+    assert answer_fn(SITUATION, "GA").asked_intake
+
+
+def test_answer_fn_reraises_errors_for_the_runner():
+    error = LlmError("the answering model is not reachable")
+    answerer = Answerer(FakeSearchFn(), FakeProvider(error))
+    with pytest.raises(LlmError):
+        make_answer_fn(answerer)(QUESTION, "GA")
+
+
+@pytest.mark.parametrize("text", ["x" * 1001, "/frobnicate"])
+def test_other_replies_before_a_state_still_ask_for_it(text):
+    conv, _, _ = conversation(state=None)
+    assert conv.send(text).text.endswith(STATE_QUESTION)

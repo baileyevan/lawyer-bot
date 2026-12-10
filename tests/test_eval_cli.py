@@ -1,6 +1,7 @@
 """Milestone 5 AC5, AC14-AC16: `python -m lawyer_bot.evaluation` without a real database."""
 
 import json
+import re
 import shutil
 import socket
 import subprocess
@@ -10,6 +11,7 @@ from pathlib import Path
 import psycopg
 import pytest
 
+from fixtures.answering import DEPOSIT_TEXT
 from fixtures.evaluation import PIECE_TEXT, corpus, search_result
 from fixtures.ga_odt import FakeEmbedder
 from lawyer_bot.embedding import EmbeddingSetupError
@@ -269,7 +271,7 @@ def test_full_run_prints_report_and_saves(env, fake_db, tmp_path, capsys):
     assert "As-of Dates of the Authorities seen: 2022-11-01" in out
     assert "k: 5" in out
     assert "state filter: GA" in out
-    assert "answer metrics: not available (no answering model yet, Milestone 6)" in out
+    assert "answer metrics: not available (run with --answers)" in out
     assert "overall" in out and "state GA" in out and "type issue_assessment" in out
     assert "hit@5" in out and "recall@5" in out and "MRR" in out
     assert "Misses: 1 available expected Authorities not in the top k" in out
@@ -346,3 +348,100 @@ def test_saved_results_are_git_ignored():
         check=False,
     )
     assert result.returncode == 0
+
+
+# --- Milestone 6 AC31, AC34: --answers and the question file name ---
+
+
+def answering_results():
+    return [
+        search_result(2, INJURY, keyword_rank=1),
+        search_result(1, DEPOSIT, keyword_rank=2, text=DEPOSIT_TEXT),
+    ]
+
+
+def test_answers_flag_reports_answer_metrics(env, fake_db, capsys):
+    from fixtures.answering import DEPOSIT_POINT, FakeProvider, direct_reply, point
+
+    fake_db["results"] = answering_results()
+    provider = FakeProvider(direct_reply(point(DEPOSIT_POINT, "S2")))
+    embedder = FakeEmbedder()
+    code = cli.main(
+        ["run", "--state", "GA", "--no-save", "--answers"],
+        embedder_factory=lambda settings: embedder,
+        provider=provider,
+    )
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "Answer metrics" in out and "answer metrics: not available" not in out
+    assert "answer errors: 0" in out
+    assert provider.calls  # the model was asked
+    # answers search through the same read-only connection
+    assert {ro for *_, ro in fake_db["searches"]} == {True}
+    assert "within one month" not in out  # answer text is never printed
+    assert re.search(r"citation_grounded\s+1\.000 \(\d+/\d+\)", out)  # grounded and cited
+
+
+def test_without_answers_the_model_is_never_built(env, fake_db, monkeypatch, capsys):
+    def no_provider(settings):
+        raise AssertionError("no provider without --answers")
+
+    monkeypatch.setattr(cli, "get_provider", no_provider)
+    assert run(["run", "--state", "GA", "--no-save"]) == 0
+    assert "answer metrics: not available (run with --answers)" in capsys.readouterr().out
+
+
+def test_answers_with_anthropic_and_no_key_exits_2_before_connecting(
+    env, fake_db, monkeypatch, capsys
+):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    assert run(["run", "--answers", "--no-save"]) == 2
+    err = capsys.readouterr().err
+    one_error_line(err)
+    assert "ANTHROPIC_API_KEY" in err
+    assert fake_db["order"] == []
+
+
+def test_unreachable_model_does_not_abort_the_run(env, fake_db, capsys):
+    from fixtures.answering import FakeProvider
+    from lawyer_bot.answering import LlmError
+
+    fake_db["results"] = answering_results()
+    provider = FakeProvider(LlmError("the answering model at http://localhost:11434 is down"))
+    code = cli.main(
+        ["run", "--state", "GA", "--no-save", "--answers"],
+        embedder_factory=lambda settings: FakeEmbedder(),
+        provider=provider,
+    )
+    assert code == 0
+    out = capsys.readouterr().out
+    # Intake and out-of-scope questions need no model, so only the rest are errors.
+    errors = int(re.search(r"answer errors: (\d+)", out).group(1))
+    assert errors > 0
+    assert "LlmError" in out
+
+
+def test_question_file_is_saved_by_name_only(env, fake_db, tmp_path, capsys):
+    folder = tmp_path / "private-folder-xyz"
+    folder.mkdir()
+    path = folder / "my_set.toml"
+    packaged = ROOT / "src" / "lawyer_bot" / "evaluation" / "test_set.toml"
+    path.write_text(packaged.read_text(encoding="utf-8"), encoding="utf-8")
+    out_dir = tmp_path / "out"
+    assert run(["run", "--state", "GA", "--file", str(path.resolve()), "--out", str(out_dir)]) == 0
+    run_dir = next(out_dir.iterdir())
+    for name in ("results.json", "summary.md"):
+        saved = (run_dir / name).read_text(encoding="utf-8")
+        assert "private-folder-xyz" not in saved
+        assert "my_set.toml" in saved
+    data = json.loads((run_dir / "results.json").read_text(encoding="utf-8"))
+    assert data["run"]["question_file"] == "my_set.toml"
+
+
+def test_run_info_drops_folders_of_either_separator():
+    from datetime import UTC, datetime
+
+    from lawyer_bot.evaluation import RunInfo
+
+    for path in ("C:\\Users\\me\\set.toml", "/home/me/set.toml", "set.toml"):
+        assert RunInfo(datetime.now(UTC), path).question_file_name == "set.toml"

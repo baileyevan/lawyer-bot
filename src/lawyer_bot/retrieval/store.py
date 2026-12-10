@@ -6,6 +6,8 @@ and vector reach SQL only as bound parameters. Nothing here logs or stores the q
 """
 
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import psycopg
@@ -149,6 +151,18 @@ def keyword_candidates(
     """Pieces matching any English lexeme of the query, best `ts_rank_cd` first."""
     rows = conn.execute(KEYWORD_SQL, {"query": query, "state": state, "limit": limit})
     return [_candidate(row) for row in rows.fetchall()]
+
+
+@contextmanager
+def statement_timeout(conn: psycopg.Connection, ms: int) -> Iterator[None]:
+    """Run the block in one transaction whose statements are cancelled after `ms`
+    milliseconds. A cancelled statement raises `psycopg.errors.QueryCanceled`."""
+    # SET cannot take bound parameters; only a positive int is formatted in.
+    if isinstance(ms, bool) or not isinstance(ms, int) or ms <= 0:
+        raise ValueError("the statement timeout must be a positive whole number of ms")
+    with conn.transaction():
+        conn.execute(f"SET LOCAL statement_timeout = {int(ms)}")
+        yield
 
 
 def _version(text: str) -> tuple[int, ...]:

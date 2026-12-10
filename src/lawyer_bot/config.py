@@ -31,9 +31,14 @@ class Settings(BaseSettings):
 
     llm_provider: LlmProvider = "ollama"
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3.1:8b"
+    # qwen2:7b needs no extra download on the dev machine; qwen2.5:7b gives steadier JSON.
+    ollama_model: str = "qwen2:7b"
+    # Ollama's default context is small and silently cuts long prompts (the sources).
+    ollama_num_ctx: int = Field(default=8192, gt=0)
     anthropic_model: str = "claude-haiku-5-5"
     anthropic_api_key: SecretStr | None = None
+    # Read timeout for one answering-model request, for both providers.
+    llm_timeout_seconds: float = Field(default=120, gt=0)
     # The URL carries the database password, so keep it out of repr()/str().
     database_url: str = Field(default=DEFAULT_DATABASE_URL, repr=False)
     # Downloaded and processed legal data (git-ignored, brief R7).
@@ -42,6 +47,8 @@ class Settings(BaseSettings):
     # "auto": CUDA when available, otherwise the CPU (slow) with a warning.
     embedding_device: EmbeddingDevice = "auto"
     embedding_batch_size: int = Field(default=8, gt=0)
+    # Postgres statement_timeout for one search, so a slow query cannot hang a turn.
+    search_statement_timeout_ms: int = Field(default=10_000, gt=0)
 
     @model_validator(mode="after")
     def _anthropic_needs_key(self) -> Self:
