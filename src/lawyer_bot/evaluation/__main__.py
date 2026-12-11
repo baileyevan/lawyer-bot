@@ -3,6 +3,7 @@
     python -m lawyer_bot.evaluation validate [--file PATH]
     python -m lawyer_bot.evaluation run [--k 10] [--state GA|CA|TX] [--file PATH]
                                         [--out DIR] [--no-save] [--answers]
+                                        [--publish PATH]
 
 `validate` checks the question set and prints its counts and every `needs_review` item.
 It runs offline: no database, no model.
@@ -18,9 +19,16 @@ settings (LLM_PROVIDER) and reports the answer metrics; without it they are "not
 available". A question whose answer fails is counted under "answer errors" and the run
 goes on.
 
+With --publish PATH, `run` also writes the aggregates, the Corpus scope (Authority counts
+by Jurisdiction and kind) and the model names into PATH, between the lines
+<!-- BEGIN GENERATED: lawyer_bot.evaluation run --publish --> and <!-- END GENERATED -->.
+Text outside them is kept as it is. A missing PATH is created; a PATH without exactly one
+pair of markers is refused before the run starts, and nothing is written. No question,
+piece or answer text, no folder path and no setting other than the model names is written.
+
 Exit codes: 0 ok (whatever the scores); 1 database unreachable or a query failure;
 2 bad arguments, question set or settings, missing `embed` extra, an embedding model whose
-dimension does not fit the database, or results that cannot be written.
+dimension does not fit the database, or results that cannot be written or published.
 """
 
 import argparse
@@ -39,7 +47,7 @@ from lawyer_bot.answering import Answerer, ChatProvider, LlmError, get_provider,
 from lawyer_bot.config import Settings
 from lawyer_bot.db import DatabaseError, _safe_reason, _settings_error, connect, describe_target
 from lawyer_bot.embedding import Embedder, EmbeddingSetupError, get_embedder, require_extra
-from lawyer_bot.evaluation.corpus import load_corpus_index
+from lawyer_bot.evaluation.corpus import ScopeRow, load_corpus_index, load_corpus_scope
 from lawyer_bot.evaluation.questions import (
     IN_SCOPE_TYPES,
     QUESTION_SET_NAME,
@@ -47,7 +55,15 @@ from lawyer_bot.evaluation.questions import (
     QuestionSetError,
     load_question_set,
 )
-from lawyer_bot.evaluation.report import RunInfo, format_report, save
+from lawyer_bot.evaluation.report import (
+    PublishError,
+    RunInfo,
+    check_publish_target,
+    format_report,
+    publish,
+    save,
+    to_published_markdown,
+)
 from lawyer_bot.evaluation.runner import DEFAULT_EVAL_K, EvalReport, evaluate
 from lawyer_bot.ingest.scope import PRACTICE_AREAS
 from lawyer_bot.retrieval import COVERED_STATES, QueryError, Retriever
@@ -100,6 +116,12 @@ def _parser() -> argparse.ArgumentParser:
         "--answers",
         action="store_true",
         help="also answer every question with the answering model and report answer metrics",
+    )
+    run.add_argument(
+        "--publish",
+        type=Path,
+        metavar="PATH",
+        help="also write the results between the generated-results markers in PATH",
     )
     return parser
 
@@ -177,7 +199,9 @@ def _evaluate(
     questions: list[EvalQuestion],
     embedder_factory: Callable[[Settings], Embedder] | None,
     provider: ChatProvider | None = None,
-) -> EvalReport:
+) -> tuple[EvalReport, tuple[ScopeRow, ...]]:
+    """The report, and the Corpus scope when publishing (both on one read-only
+    connection)."""
     if embedder_factory is None:
         require_extra()  # before connecting, so a missing extra fails fast
         embedder_factory = get_embedder
@@ -194,7 +218,9 @@ def _evaluate(
             answer_fn = make_answer_fn(Answerer(search_fn, provider))
         try:
             corpus = load_corpus_index(conn)
-            return evaluate(questions, search_fn, corpus, k=args.k, answer_fn=answer_fn)
+            scope = load_corpus_scope(conn) if args.publish is not None else ()
+            report = evaluate(questions, search_fn, corpus, k=args.k, answer_fn=answer_fn)
+            return report, scope
         except psycopg.errors.UndefinedTable as exc:
             raise DatabaseError(
                 f"the database at {target} has no Corpus tables or retrieval view; {INIT_HINT}"
@@ -225,11 +251,18 @@ def _run(
     if args.state:
         questions = [q for q in questions if q.state == args.state]
     settings = Settings()  # a missing ANTHROPIC_API_KEY fails here, before connecting
+    if args.publish is not None:
+        try:
+            check_publish_target(args.publish)  # refuse a file without markers before the run
+        except OSError as exc:
+            reason = exc.strerror or exc
+            print(f"error: cannot publish to {args.publish}: {reason}", file=sys.stderr)
+            return 2
     owned = None
     if args.answers and provider is None:
         provider = owned = get_provider(settings, warn=_warn)
     try:
-        report = _evaluate(
+        report, scope = _evaluate(
             args, settings, questions, embedder_factory, provider if args.answers else None
         )
     finally:
@@ -240,18 +273,28 @@ def _run(
         question_file=args.file.name if args.file is not None else QUESTION_SET_NAME,
         state_filter=args.state,
         git_commit=_git_commit(),
+        embedding_model=settings.embedding_model,
+        answering_model=":".join(settings.answering_model) if args.answers else None,
     )
     _use_replacement_on_unencodable_output()
     print(format_report(report, info))
-    if args.no_save:
-        return 0
-    out_dir = args.out if args.out is not None else settings.data_dir / EVAL_DIR_NAME
-    try:
-        run_dir = save(report, out_dir, info)
-    except OSError as exc:
-        print(f"error: cannot write results to {out_dir}: {exc.strerror or exc}", file=sys.stderr)
-        return 2
-    print(f"\nResults saved to {run_dir}")
+    if not args.no_save:
+        out_dir = args.out if args.out is not None else settings.data_dir / EVAL_DIR_NAME
+        try:
+            run_dir = save(report, out_dir, info)
+        except OSError as exc:
+            reason = exc.strerror or exc
+            print(f"error: cannot write results to {out_dir}: {reason}", file=sys.stderr)
+            return 2
+        print(f"\nResults saved to {run_dir}")
+    if args.publish is not None:
+        try:
+            publish(args.publish, to_published_markdown(report, info, scope))
+        except OSError as exc:
+            reason = exc.strerror or exc
+            print(f"error: cannot publish to {args.publish}: {reason}", file=sys.stderr)
+            return 2
+        print(f"\nResults published to {args.publish}")
     return 0
 
 
@@ -277,7 +320,7 @@ def main(
     except ValidationError as exc:
         print(f"error: {_settings_error(exc)}", file=sys.stderr)
         return 2
-    except (EmbeddingSetupError, LlmError) as exc:
+    except (EmbeddingSetupError, LlmError, PublishError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     except (QueryError, ValueError) as exc:

@@ -10,25 +10,27 @@
 </head>
 <body>
 <header class="site-header">
-  <h1 class="site-title">Lawyer Bot</h1>
-  <section class="disclaimers" aria-label="Important notices">
-    <div class="notices-full">
-      <p><strong>${disclaimer_info}</strong> ${disclaimer_info_detail}</p>
-      <p>${disclaimer_reversal}</p>
-      <p>${disclaimer_privacy}</p>
-    </div>
-    <div class="notices-short">
-      <p><strong>${disclaimer_info}</strong> ${short_reversal} ${short_privacy}</p>
-      <details>
-        <summary>${full_notices_summary}</summary>
-        <div class="notices-more">
-          <p>${disclaimer_info_detail}</p>
-          <p>${disclaimer_reversal}</p>
-          <p>${disclaimer_privacy}</p>
-        </div>
-      </details>
-    </div>
-  </section>
+  <div class="site-header-inner">
+    <h1 class="site-title">Lawyer Bot</h1>
+    <section class="disclaimers" aria-label="Important notices">
+      <div class="notices-full">
+        <p><strong>${disclaimer_info}</strong> ${disclaimer_info_detail}</p>
+        <p>${disclaimer_reversal}</p>
+        <p>${disclaimer_privacy}</p>
+      </div>
+      <div class="notices-short">
+        <p><strong>${disclaimer_info}</strong> ${short_reversal} ${short_privacy}</p>
+        <details>
+          <summary>${full_notices_summary}</summary>
+          <div class="notices-more">
+            <p>${disclaimer_info_detail}</p>
+            <p>${disclaimer_reversal}</p>
+            <p>${disclaimer_privacy}</p>
+          </div>
+        </details>
+      </div>
+    </section>
+  </div>
 </header>
 <main class="chat">
   <div id="health-banner" class="banner" role="alert" hidden></div>
@@ -37,7 +39,7 @@
     <select id="state-select" name="state" aria-describedby="state-hint">
 ${state_options}
     </select>
-    <button type="button" id="use-state" disabled>Use this state</button>
+    <button type="button" id="use-state" class="secondary" disabled>Use this state</button>
     <button type="button" id="new-conversation" class="secondary">New conversation</button>
   </div>
   <p id="state-hint" class="hint" aria-live="polite"></p>

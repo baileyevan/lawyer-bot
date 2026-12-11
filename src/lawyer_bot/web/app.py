@@ -88,8 +88,11 @@ def create_app(
     static = {name: static_text(name) for name in STATIC_FILES}
     slots = threading.BoundedSemaphore(settings.web_max_concurrent_answers)
     limiter = RateLimiter(settings.web_rate_limit_per_minute, clock=clock)
+    # /api/health has its own bucket with the same limit, so polling it never blocks chat.
+    health_limiter = RateLimiter(settings.web_rate_limit_per_minute, clock=clock)
     app.state.answer_slots = slots
     app.state.rate_limiter = limiter
+    app.state.health_rate_limiter = health_limiter
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     def index() -> HTMLResponse:
@@ -133,7 +136,7 @@ def create_app(
 
     # Added last runs first: headers, then safe errors, hosts, rate limit, body limit.
     app.add_middleware(BodyLimitMiddleware)
-    app.add_middleware(RateLimitMiddleware, limiter=limiter)
+    app.add_middleware(RateLimitMiddleware, limiter=limiter, health_limiter=health_limiter)
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts, www_redirect=False
     )

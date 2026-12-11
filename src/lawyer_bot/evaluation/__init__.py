@@ -14,7 +14,9 @@ from lawyer_bot.evaluation.corpus import (
     CorpusIndex,
     ExpectedStatus,
     IndexedAuthority,
+    ScopeRow,
     load_corpus_index,
+    load_corpus_scope,
 )
 from lawyer_bot.evaluation.questions import (
     EvalQuestion,
@@ -23,7 +25,16 @@ from lawyer_bot.evaluation.questions import (
     load_question_set,
     normalise_citation,
 )
-from lawyer_bot.evaluation.report import RunInfo, format_report, save, to_json, to_markdown
+from lawyer_bot.evaluation.report import (
+    PublishError,
+    RunInfo,
+    format_report,
+    publish,
+    save,
+    to_json,
+    to_markdown,
+    to_published_markdown,
+)
 from lawyer_bot.evaluation.runner import EvalReport, GroupMetrics, QuestionResult, evaluate
 
 __all__ = [
@@ -39,15 +50,20 @@ __all__ = [
     "GroupMetrics",
     "IndexedAuthority",
     "QuestionResult",
+    "PublishError",
     "QuestionSetError",
     "RunInfo",
+    "ScopeRow",
     "evaluate",
     "format_report",
     "load_corpus_index",
+    "load_corpus_scope",
     "load_question_set",
     "normalise_citation",
+    "publish",
     "save",
     "to_json",
     "to_markdown",
+    "to_published_markdown",
     "verdict_check",
 ]

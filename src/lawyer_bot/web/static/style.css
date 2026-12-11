@@ -69,8 +69,11 @@ body {
   background: var(--page);
 }
 
+/* Empty live regions are hidden visually but stay in the accessibility tree, so screen
+ * readers still announce what is put in them later. */
 .visually-hidden,
-.status:empty {
+.status:empty,
+.hint:empty {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -82,11 +85,19 @@ body {
   border: 0;
 }
 
+/* The background and border span the full width; the content lines up with the 50rem
+ * chat column below (same max-width and the same side padding as .chat). */
 .site-header {
   flex: none;
-  padding: 0.75rem 1rem;
+  padding: 0.75rem 0;
   background: var(--notice-bg);
   border-bottom: 2px solid var(--text);
+}
+
+.site-header-inner {
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: 0 1rem;
 }
 
 .site-title {
@@ -187,10 +198,6 @@ select {
   margin: 0;
   color: var(--muted);
   font-size: 0.9rem;
-}
-
-.hint:empty {
-  display: none;
 }
 
 .message {
@@ -356,7 +363,11 @@ textarea:focus-visible,
  * stays under about 30% of the screen height. */
 @media (max-width: 600px), (max-height: 500px) {
   .site-header {
-    padding: 0.4rem 0.75rem;
+    padding: 0.4rem 0;
+  }
+
+  .site-header-inner {
+    padding: 0 0.75rem;
   }
 
   .site-title {
@@ -426,7 +437,7 @@ textarea:focus-visible,
 
 /* Landscape phones: the title sits beside the notices to save height. */
 @media (max-height: 500px) {
-  .site-header {
+  .site-header-inner {
     display: flex;
     align-items: baseline;
     gap: 0.75rem;
