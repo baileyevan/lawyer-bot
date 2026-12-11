@@ -406,9 +406,10 @@ def test_env_example_lists_the_web_settings_and_they_load(tmp_path, monkeypatch)
 
 
 def test_readme_documents_the_web_chat():
-    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-    section = readme[readme.index("## Web chat") :]
-    section = section[: section.index("\n## ", 1)]
+    # Milestone 8 AC12: the README's "Web chat" section moved to docs/web.md.
+    page = Path(__file__).resolve().parents[1] / "docs" / "web.md"
+    section = page.read_text(encoding="utf-8")
+    assert section.startswith("# Web chat\n")
     assert "python -m lawyer_bot.web" in section
     assert "no authentication" in section.lower() and "127.0.0.1" in section
     assert "stores nothing" in section

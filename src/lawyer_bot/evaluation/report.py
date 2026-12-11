@@ -8,9 +8,10 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
+from lawyer_bot.evaluation.corpus import ScopeRow
 from lawyer_bot.evaluation.runner import (
     ANSWER_METRICS,
     NOT_AVAILABLE,
@@ -19,6 +20,7 @@ from lawyer_bot.evaluation.runner import (
     QuestionResult,
     Ratio,
 )
+from lawyer_bot.retrieval import COVERED_STATES
 
 RESULTS_NAME = "results.json"
 SUMMARY_NAME = "summary.md"
@@ -35,6 +37,9 @@ class RunInfo:
     question_file: str
     state_filter: str | None = None
     git_commit: str | None = None
+    embedding_model: str | None = None
+    # "provider:model" when answers were scored (run --answers), otherwise None.
+    answering_model: str | None = None
 
     @property
     def question_file_name(self) -> str:
@@ -45,6 +50,24 @@ class RunInfo:
 def _file_name(path: str) -> str:
     # Both separators, whatever the platform, so no folder name can slip through.
     return PurePath(path.replace("\\", "/")).name
+
+
+def _model_label(name: str) -> str:
+    """A model name as written to results and published files. A Hugging Face id
+    ("BAAI/bge-m3") or "provider:model" is kept as is; a local folder path is cut to its
+    last part, so no folder name is written."""
+    text = name.strip()
+    looks_like_path = (
+        "\\" in text
+        or text.startswith((".", "~", "/"))
+        or PureWindowsPath(text).drive != ""
+        or text.count("/") > 1
+    )
+    return _file_name(text) if looks_like_path else text
+
+
+def _optional_label(name: str | None) -> str | None:
+    return None if name is None else _model_label(name)
 
 
 def _number(value: float | None) -> str:
@@ -276,6 +299,8 @@ def to_json(report: EvalReport, info: RunInfo | None = None) -> dict[str, Any]:
             "question_file": info.question_file_name if info else None,
             "state_filter": info.state_filter if info else None,
             "git_commit": info.git_commit if info else None,
+            "embedding_model": _optional_label(info.embedding_model if info else None),
+            "answering_model": _optional_label(info.answering_model if info else None),
             "k": report.k,
             "as_of_dates": [d.isoformat() for d in report.as_of_dates],
         },
@@ -323,6 +348,10 @@ def to_markdown(report: EvalReport, info: RunInfo | None = None) -> str:
         lines.append(f"- State filter: {info.state_filter or 'all'}")
         if info.git_commit:
             lines.append(f"- Commit: `{info.git_commit}`")
+        if info.embedding_model:
+            lines.append(f"- Embedding model: `{_model_label(info.embedding_model)}`")
+        if info.answering_model:
+            lines.append(f"- Answering model: `{_model_label(info.answering_model)}`")
     lines += [
         f"- As-of Dates of the Authorities seen: {_as_of(report)}",
         f"- k: {report.k}",
@@ -398,3 +427,166 @@ def save(report: EvalReport, out_dir: Path, info: RunInfo | None = None) -> Path
     )
     (run_dir / SUMMARY_NAME).write_text(to_markdown(report, info), encoding="utf-8", newline="\n")
     return run_dir
+
+
+# --- Published results (run --publish, brief R27) ---
+
+BEGIN_MARKER = "<!-- BEGIN GENERATED: lawyer_bot.evaluation run --publish -->"
+END_MARKER = "<!-- END GENERATED -->"
+PUBLISHED_HEADING = "# Evaluation results"
+NOT_RUN = "not run in this refresh"
+PUBLISHED_CAVEAT = (
+    "Small sample; only Authorities in the Corpus can be found; Authorities not loaded are "
+    "not counted as misses."
+)
+# Every (Jurisdiction, kind) the brief plans to load, so the gaps can be named.
+PLANNED_SCOPE: tuple[tuple[str, str], ...] = (
+    *((state, kind) for state in COVERED_STATES for kind in ("statute", "opinion")),
+    ("federal", "statute"),
+    ("federal", "regulation"),
+    ("federal", "opinion"),
+)
+
+
+class PublishError(Exception):
+    """The file to publish into cannot take the generated block (no markers, not text)."""
+
+
+def _short_commit(commit: str | None) -> str:
+    return f"`{commit[:7]}`" if commit else "unknown"
+
+
+def _scope_dates(row: ScopeRow) -> str:
+    if row.min_as_of is None or row.max_as_of is None:
+        return "none"
+    if row.min_as_of == row.max_as_of:
+        return row.min_as_of.isoformat()
+    return f"{row.min_as_of.isoformat()} to {row.max_as_of.isoformat()}"
+
+
+def _published_cells(label: str, group: GroupMetrics) -> list[str]:
+    return [
+        label,
+        f"{group.evaluated} / {group.questions}",
+        _number(group.hit_at_1),
+        _number(group.hit_at_5),
+        _number(group.hit_at_k),
+        _number(group.recall_at_k),
+        _number(group.mrr),
+    ]
+
+
+def to_published_markdown(report: EvalReport, info: RunInfo, scope: Sequence[ScopeRow]) -> str:
+    """The block `run --publish` writes between the markers. Aggregates and counts only:
+    no question, piece or answer text, no folder path, nothing from the settings except
+    the model names."""
+    k = report.k
+    answering = f"`{_model_label(info.answering_model)}`" if info.answering_model else NOT_RUN
+    embedding = f"`{_model_label(info.embedding_model)}`" if info.embedding_model else "unknown"
+    lines = [
+        "_Generated by `python -m lawyer_bot.evaluation run --publish`; edit outside the "
+        "markers only._",
+        "",
+        f"- Run date: {info.started_at.astimezone(UTC).strftime('%Y-%m-%d')} (UTC)",
+        f"- Commit: {_short_commit(info.git_commit)}",
+        f"- Question file: {info.question_file_name}",
+        f"- State filter: {info.state_filter or 'all'}",
+        f"- k: {k}",
+        f"- Embedding model: {embedding}",
+        f"- Answering model: {answering}",
+        "",
+        "### Corpus scope",
+        "",
+    ]
+    if scope:
+        lines += _md_table(
+            ["Jurisdiction", "kind", "Authorities", "As-of Date"],
+            [[row.jurisdiction, row.kind, str(row.count), _scope_dates(row)] for row in scope],
+        )
+    else:
+        lines.append("The Corpus is empty.")
+    loaded = {(row.jurisdiction, row.kind) for row in scope if row.count > 0}
+    missing = [f"{where} {kind}" for where, kind in PLANNED_SCOPE if (where, kind) not in loaded]
+    lines += ["", f"Nothing loaded yet: {', '.join(missing) if missing else 'none'}."]
+
+    lines += ["", "### Retrieval metrics", ""]
+    lines += _md_table(
+        ["group", "evaluated / questions", "hit@1", "hit@5", f"hit@{k}", f"recall@{k}", "MRR"],
+        [_published_cells(label, group) for label, group in _groups(report)],
+    )
+    lines += [
+        "",
+        "Means over evaluated in-scope questions. A question is evaluated when at least one of "
+        "its expected Authorities is in the Corpus; n/a means no question in the group was "
+        "evaluated.",
+        "",
+        "### Answer metrics",
+        "",
+    ]
+    if report.answer_metrics is None:
+        lines.append(f"Answer metrics: {NOT_RUN}.")
+    else:
+        lines += _md_table(
+            ["metric", "value (numerator/denominator)"],
+            [[name, _ratio(report.answer_metrics[name])] for name in ANSWER_METRICS],
+        )
+        lines += ["", f"Answer errors: {report.answer_errors} (left out of every answer metric)."]
+    lines += [
+        "",
+        f"Not loaded: {len(report.not_loaded)} expected Authorities the Corpus cannot return.",
+        "",
+        PUBLISHED_CAVEAT,
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _replace_block(text: str, block: str, name: str) -> str:
+    begin = text.find(BEGIN_MARKER)
+    end = text.find(END_MARKER)
+    if (
+        text.count(BEGIN_MARKER) != 1
+        or text.count(END_MARKER) != 1
+        or end < begin + len(BEGIN_MARKER)
+    ):
+        raise PublishError(f"{name} has no generated-results markers")
+    head = text[: begin + len(BEGIN_MARKER)]
+    newline = "\r\n" if "\r\n" in text else "\n"
+    body = block.replace("\n", newline)
+    return f"{head}{newline}{newline}{body}{newline}{text[end:]}"
+
+
+def _read_text(path: Path) -> str | None:
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PublishError(f"{path.name} is not UTF-8 text") from exc
+
+
+def check_publish_target(path: Path) -> None:
+    """Raise `PublishError` now if `publish` would refuse `path` later, so a long run is not
+    wasted. A missing file is fine: it is created."""
+    text = _read_text(path)
+    if text is not None:
+        _replace_block(text, "", path.name)
+
+
+def publish(path: Path, block: str) -> None:
+    """Put `block` between the markers in `path`, keeping every byte outside them. A missing
+    file is created with a heading and the block. A file without exactly one well-ordered
+    marker pair is left untouched and `PublishError` is raised. OSError passes through."""
+    text = _read_text(path)
+    if text is None:
+        new = f"{PUBLISHED_HEADING}\n\n{BEGIN_MARKER}\n\n{block}\n{END_MARKER}\n"
+    else:
+        new = _replace_block(text, block, path.name)
+    # Write a sibling file first, then swap it in, so a failed write never truncates PATH.
+    temp = path.with_name(f".{path.name}.tmp")
+    try:
+        temp.write_bytes(new.encode("utf-8"))
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)

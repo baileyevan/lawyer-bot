@@ -32,13 +32,31 @@ def is_ignored(path: str) -> bool:
         "src/lawyer_bot/__pycache__/x.pyc",
         ".pytest_cache/x",
         ".ruff_cache/x",
+        # Milestone 8 AC29
+        ".factory/x",
+        "Thumbs.db",
+        "docs/Thumbs.db",
+        ".DS_Store",
+        "demo-raw.mp4",
+        "docs/demo-raw.mov",
     ],
 )
 def test_ignored(path):
     assert is_ignored(path)
 
 
-@pytest.mark.parametrize("path", [".env.example", "src/lawyer_bot/schema.sql", "uv.lock"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env.example",
+        "src/lawyer_bot/schema.sql",
+        "uv.lock",
+        # Milestone 8 AC29
+        "docs/eval-results.md",
+        "docs/demo.gif",
+        "LICENSE",
+    ],
+)
 def test_not_ignored(path):
     assert not is_ignored(path)
 
@@ -77,3 +95,20 @@ def test_no_legal_data_files_tracked():
         if name.endswith((".odt", ".rtf", ".jsonl")) or name.startswith("data/")
     ]
     assert suspicious == []
+
+
+def test_nothing_private_is_tracked():
+    # Milestone 8 AC30: a public repo holds no run files, data, secrets or saved results.
+    result = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    tracked = result.stdout.splitlines()
+    assert tracked
+    offending = [
+        name
+        for name in tracked
+        if name.startswith((".factory/", "data/"))
+        or (Path(name).name.startswith(".env") and Path(name).name != ".env.example")
+        or Path(name).name in ("results.json", "summary.md")
+    ]
+    assert offending == []

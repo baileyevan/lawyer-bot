@@ -7,6 +7,7 @@ retrieval miss. One that is marked overruled cannot be retrieved (R12).
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Literal
 
 import psycopg
@@ -28,6 +29,13 @@ SELECT id, kind, citation, overruled,
 FROM authority
 ORDER BY id
 """
+
+# What the Corpus holds, for the published results (R27). A constant, read-only query with
+# no user input; it runs on the evaluation's read-only connection.
+CORPUS_SCOPE_SQL = (
+    "SELECT jurisdiction, kind, count(*), min(as_of_date), max(as_of_date) "
+    "FROM authority GROUP BY 1, 2 ORDER BY 1, 2"
+)
 
 
 @dataclass(frozen=True)
@@ -109,4 +117,30 @@ def load_corpus_index(conn: psycopg.Connection) -> CorpusIndex:
             parallel_citations=_strings(parallel),
         )
         for authority_id, kind, citation, overruled, parallel in rows
+    )
+
+
+@dataclass(frozen=True)
+class ScopeRow:
+    """How many Authorities of one kind a Jurisdiction has, and their As-of Dates."""
+
+    jurisdiction: str
+    kind: str
+    count: int
+    min_as_of: date | None
+    max_as_of: date | None
+
+
+def load_corpus_scope(conn: psycopg.Connection) -> tuple[ScopeRow, ...]:
+    """Authority counts by Jurisdiction and kind, with one read-only SELECT."""
+    rows = conn.execute(CORPUS_SCOPE_SQL).fetchall()
+    return tuple(
+        ScopeRow(
+            jurisdiction=jurisdiction,
+            kind=kind,
+            count=int(count),
+            min_as_of=min_as_of,
+            max_as_of=max_as_of,
+        )
+        for jurisdiction, kind, count, min_as_of, max_as_of in rows
     )

@@ -229,6 +229,7 @@ def test_the_picker_sends_a_state_command_only_when_confirmed(tree):
     assert 'event.key === "Enter"' in on_key and "confirmState()" in on_key
     ((button, _),) = tree.find("button", id="use-state")
     assert "disabled" in button and button.get("type") == "button"
+    assert button.get("class") == "secondary"  # Milestone 8 AC27
     assert tree.find("p", id="state-hint")
     assert "select.disabled" not in APP_JS  # the list stays usable and keeps focus
 
@@ -363,7 +364,9 @@ def test_message_box_has_no_maxlength_and_a_live_counter(tree):
 
 def test_status_region_is_hidden_visually_not_removed():
     assert ".status:empty {\n  display: none" not in STYLE
-    block = re.search(r"\.visually-hidden,\s*\.status:empty\s*\{([^}]*)\}", STYLE).group(1)
+    block = re.search(
+        r"\.visually-hidden,\s*\.status:empty,\s*\.hint:empty\s*\{([^}]*)\}", STYLE
+    ).group(1)
     assert "position: absolute" in block and "clip: rect(0 0 0 0)" in block
     assert "display: none" not in block
 
@@ -408,3 +411,46 @@ def test_light_colour_scheme_variables_and_interaction_states():
     ):
         assert css_block(selector), selector
     assert 'name="color-scheme" content="light"' in render_page()
+
+
+# --- Milestone 8 AC23, AC24, AC26: web page follow-ups ---
+
+
+def test_short_privacy_notice_names_names_and_account_numbers(page):
+    assert "names or account numbers" in page_module.SHORT_PRIVACY
+    assert html.escape(page_module.SHORT_PRIVACY) in page
+
+
+def test_empty_state_hint_stays_in_the_accessibility_tree(tree):
+    assert not re.search(r"\.hint:empty\s*\{[^}]*display:\s*none", STYLE)
+    block = re.search(
+        r"\n\.visually-hidden,\s*\.status:empty,\s*\.hint:empty\s*\{([^}]*)\}", STYLE
+    ).group(1)
+    assert "position: absolute" in block and "clip: rect(0 0 0 0)" in block
+    ((hint, _),) = tree.find("p", id="state-hint")
+    assert hint["class"] == "hint" and hint["aria-live"] == "polite"
+
+
+def test_header_content_lines_up_with_the_chat_column(tree):
+    ((_, ancestors),) = tree.find("h1", **{"class": "site-title"})
+    assert [tag for tag, _ in ancestors][-2:] == ["header", "div"]
+    assert ancestors[-1][1].get("class") == "site-header-inner"
+    ((_, section_ancestors),) = tree.find("section", **{"class": "disclaimers"})
+    assert section_ancestors[-1][1].get("class") == "site-header-inner"
+    inner = css_block(".site-header-inner")
+    assert "max-width: 50rem" in inner and "margin: 0 auto" in inner
+    chat = css_block("\n.chat")
+    assert "max-width: 50rem" in chat and "margin: 0 auto" in chat
+    # Same side padding as .chat (1rem), so the text edges line up; the header keeps its
+    # full-width background and border.
+    assert "padding: 0 1rem" in inner and "padding: 0.75rem 1rem 1rem" in chat
+    header = css_block(".site-header")
+    assert "background: var(--notice-bg)" in header and "border-bottom" in header
+    assert "max-width" not in header
+    small = STYLE[STYLE.index("@media (max-width: 600px), (max-height: 500px)") :]
+    small = small[: small.index("\n}\n")]
+    assert "padding: 0 0.75rem" in css_block(".site-header-inner", small)
+    assert "padding: 0.5rem 0.75rem 0.75rem" in css_block(".chat", small)
+    landscape = STYLE[STYLE.index("@media (max-height: 500px) {") :]
+    assert "display: flex" in css_block(".site-header-inner", landscape)
+    assert ".site-header {" not in landscape

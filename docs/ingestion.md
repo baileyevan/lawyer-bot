@@ -1,0 +1,121 @@
+# Ingesting the Corpus
+
+Part of the [Lawyer Bot](../README.md) documentation.
+
+## Ingesting Georgia Statutes
+
+The Corpus gets Georgia Statutes (O.C.G.A.) for the four Practice Areas from the
+[Public.Resource.Org bulk release on the Internet Archive](https://archive.org/details/gov.ga.ocga.2018)
+(item `gov.ga.ocga.2018`). The O.C.G.A. is public domain after *Georgia v. Public.Resource.Org*
+(2020), and the item is marked CC public domain. Each release folder (for example
+`release86.2022.11`) holds one `.odt` file per title.
+
+### 1. Install the embedding model (once)
+
+Embeddings are computed locally on the GPU with [`BAAI/bge-m3`](https://huggingface.co/BAAI/bge-m3)
+(1024 dimensions, MIT licence), at no API cost (brief R17). Its dependencies (CUDA 12.6 `torch`
+and `sentence-transformers`, several GB) are in an optional extra, so the default install stays light:
+
+```bash
+uv sync --extra embed
+```
+
+The model itself (about 2 GB) is downloaded from the Hugging Face Hub on first use and kept in the
+Hugging Face cache, outside the repo. Without a CUDA GPU it runs on the CPU, slowly, with a
+warning. The model, device and batch size are set by `EMBEDDING_MODEL`, `EMBEDDING_DEVICE`
+(`auto`, `cuda` or `cpu`) and `EMBEDDING_BATCH_SIZE` in `.env`. A model with a dimension other
+than 1024 needs a schema migration first; `load` refuses to run with one.
+
+### 2. Run the ingestion
+
+```bash
+docker compose up -d db
+uv run python -m lawyer_bot.db init                       # applies schema changes to an existing volume
+uv run python -m lawyer_bot.ingest georgia all            # download, build and load the newest release
+```
+
+Or one step at a time (each takes `--release NAME`, default the newest, and `--as-of YYYY-MM-DD`):
+
+```bash
+uv run python -m lawyer_bot.ingest georgia download   # title files the scope needs -> data/raw/ga/<release>/
+uv run python -m lawyer_bot.ingest georgia build      # in-scope sections -> data/processed/ga/<release>/sections.jsonl
+uv run python -m lawyer_bot.ingest georgia load       # embed and refresh the GA Statutes in the database
+```
+
+- **Where data goes:** everything is under `DATA_DIR` (default `data/`), which git ignores (brief R7).
+  Downloads are polite: one request per second at most, retries with backoff, and an md5 check of
+  every file. A file already downloaded is not fetched again.
+- **As-of Date:** taken from the release name (`release86.2022.11` gives 2022-11-01) unless
+  `--as-of` is given. The newest bulk release is from November 2022, so the Corpus may miss later
+  amendments; a newer release is picked up automatically when one appears.
+- **Scope:** only sections listed in
+  [`src/lawyer_bot/ingest/georgia_scope.toml`](../src/lawyer_bot/ingest/georgia_scope.toml) are kept,
+  each tagged with its Practice Areas. Edit that file to widen or narrow the Corpus.
+- **One piece per section:** each section becomes one Authority with its citation
+  (`O.C.G.A. § 44-7-34`), hierarchy and history, and one piece holding the statutory text only
+  (annotations are left out). A refresh replaces the GA Statutes as one snapshot: sections missing
+  from the new release are removed, and unchanged sections reuse their stored embeddings.
+
+## Ingesting Opinions
+
+Opinions come from the quarterly [CourtListener bulk data](https://www.courtlistener.com/help/api/bulk-data/)
+of Free Law Project, on a public S3 bucket (`com-courtlistener-storage`, prefix `bulk-data/`).
+No account or API token is needed. Court Opinions are public domain (government edicts), and Free
+Law Project describes its bulk files as free of known copyright restrictions; you may want to
+read [courtlistener.com/terms](https://www.courtlistener.com/terms/) once yourself.
+
+```bash
+docker compose up -d db
+uv run python -m lawyer_bot.db init                 # adds the overruled columns and view
+uv run python -m lawyer_bot.ingest georgia all      # load Statutes first: rule (a) reads them
+uv run python -m lawyer_bot.ingest opinions all     # download, build and load the newest snapshot
+```
+
+Or one step at a time (each takes `--snapshot YYYY-MM-DD`, default the newest, and
+`--as-of YYYY-MM-DD`, default the snapshot date):
+
+```bash
+uv run python -m lawyer_bot.ingest opinions download  # 5 bz2 CSVs -> data/raw/courtlistener/<date>/
+uv run python -m lawyer_bot.ingest opinions build     # selection -> data/processed/courtlistener/<date>/opinions.jsonl
+uv run python -m lawyer_bot.ingest opinions load      # embed and refresh the Opinions in the database
+```
+
+- **Disk, time and bandwidth:** the 2026-09-30 snapshot is about **63 GB** to download (opinions
+  55.3 GB, dockets 5.1 GB, clusters 2.5 GB, citations 0.13 GB) and needs the same free disk under
+  `DATA_DIR`; `download` checks this first and refuses if space is short. `build` streams the
+  compressed files (nothing is unpacked to disk) and takes several hours single-threaded, with a
+  progress line on stderr every 30 seconds. `load` embeds tens of thousands of pieces, which takes
+  tens of minutes on a GPU. After `build`, `data/raw/courtlistener/` can be deleted.
+- **Be kind to the source:** every download costs Free Law Project AWS egress fees. Download at
+  most once a quarter. An interrupted download resumes where it stopped, and complete files are
+  never fetched again. Sizes are checked against the bucket listing; bz2 checksums catch
+  corruption during `build`.
+- **Courts:** the state supreme and intermediate appellate courts of Georgia, California and Texas
+  (civil only; the Texas Court of Criminal Appeals is left out), plus the 11th, 9th and 5th
+  Circuits. Only Opinions marked Published are kept, and criminal ones are skipped by case name.
+  Circuit Opinions get Jurisdiction `federal` and `metadata.covered_states` (for example `["GA"]`).
+- **Selection (brief R10, [ADR 0002](adr/0002-opinion-selection-by-citation.md)):** an Opinion
+  enters if (a) it cites a Statute already in the Corpus (the 20 most-cited citing Opinions per
+  Statute), or (b) it is among the 25 most-cited Opinions of a Covered State's courts that mention
+  a Practice Area keyword at least twice. "Most-cited" is CourtListener's `citation_count`. Only
+  Georgia Statute citations are recognised so far (`O.C.G.A. §`, `OCGA §`, `Ga. Code Ann. §`), so
+  California and Texas Opinions enter by rule (b) until their Statutes are loaded. Each Opinion
+  records the rule and rank that selected it in `metadata.selected_by`. Courts, caps and keywords
+  are in [`src/lawyer_bot/ingest/opinion_selection.toml`](../src/lawyer_bot/ingest/opinion_selection.toml);
+  edit it and rerun `build` and `load`.
+- **Pieces (R11):** only the controlling Opinion (combined, unanimous, lead or plurality) is kept;
+  dissents, concurrences, headnotes, syllabi and summaries are left out. Its paragraphs are grouped
+  into pieces of whole paragraphs up to about 3,000 characters, each starting with a line such as
+  `Case Name, 13 Cal. 3d 804 (Cal. 1975)`. A refresh replaces all Opinions as one snapshot and
+  reuses stored embeddings for unchanged text. Statutes are never touched.
+- **Overruled marking (R12) and its limits:** CourtListener has no structured "overruled" data, so
+  `build` reads each selected Opinion's linked citations and flags sentences such as "we overrule
+  *X*" or "*X*, overruled by *Y*". At `load`, an Opinion is marked when a later Opinion in the
+  Corpus says so (and, for "we overrule", its court can overrule the earlier court). Marked
+  Opinions, including partial overrulings ("on other grounds", "in part"), are left out of the
+  `retrievable_piece` view that retrieval searches; the evidence is kept in
+  `authority.overruled_evidence`. This heuristic misses overrulings by Opinions outside the Corpus
+  or newer than the snapshot, implicit overrulings, abrogation by statute, mentions without a
+  citation link and unusual wording, and it can misfire on odd sentences. Only the nearest
+  linked citation before a passive verb is marked, so in "*X* and *Y* are overruled" *X* is missed. It is not a citator, so
+  the answer disclaimer (brief R4) remains the user's safeguard.

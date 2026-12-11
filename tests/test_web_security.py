@@ -401,3 +401,42 @@ def test_same_origin_and_no_origin_are_allowed():
     same = web.client.post("/api/chat", json=body, headers={"origin": "http://testserver"})
     assert same.status_code == 200
     assert web.client.post("/api/chat", json=body).status_code == 200
+
+
+# --- Milestone 8 AC25: /api/health has its own rate bucket ---
+
+
+def test_using_up_the_chat_bucket_does_not_limit_health():
+    web = make_web(settings=web_settings(web_rate_limit_per_minute=2))
+    assert web.chat("/state GA").status_code == 200
+    assert web.chat("/state GA").status_code == 200
+    assert web.chat("/state GA").status_code == 429
+    assert web.client.get("/api/health").status_code == 200
+
+
+def test_using_up_the_health_bucket_does_not_limit_chat():
+    web = make_web(settings=web_settings(web_rate_limit_per_minute=2))
+    assert web.client.get("/api/health").status_code == 200
+    assert web.client.get("/api/health").status_code == 200
+    assert web.client.get("/api/health").status_code == 429
+    assert web.chat("/state GA").status_code == 200
+
+
+def test_the_health_bucket_returns_429_with_retry_after_and_refills():
+    web = make_web(settings=web_settings(web_rate_limit_per_minute=2))
+    for _ in range(2):
+        assert web.client.get("/api/health").status_code == 200
+    limited = web.client.get("/api/health")
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "30"
+    assert limited.json() == {"error": "Too many requests. Please wait and try again."}
+    web.clock.advance(30)
+    assert web.client.get("/api/health").status_code == 200
+
+
+def test_both_buckets_use_the_one_rate_setting():
+    web = make_web(settings=web_settings(web_rate_limit_per_minute=7))
+    chat_bucket = web.app.state.rate_limiter
+    health_bucket = web.app.state.health_rate_limiter
+    assert chat_bucket is not health_bucket
+    assert chat_bucket.capacity == health_bucket.capacity == 7.0

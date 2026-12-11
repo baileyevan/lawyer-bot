@@ -30,6 +30,7 @@ logger = logging.getLogger("lawyer_bot.web")
 MAX_BODY_BYTES = 32 * 1024
 MAX_RATE_CLIENTS = 10_000
 API_PREFIX = "/api/"
+HEALTH_PATH = "/api/health"
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
@@ -231,11 +232,16 @@ class RateLimiter:
 
 class RateLimitMiddleware:
     """Applies `limiter` to `/api/*`, keyed on the socket peer address only (no
-    X-Forwarded-For). Excess requests get 429 with Retry-After."""
+    X-Forwarded-For). `/api/health` uses its own `health_limiter` when one is given, so
+    health checks and chat requests never use up each other's tokens. Excess requests get
+    429 with Retry-After."""
 
-    def __init__(self, app: ASGIApp, limiter: RateLimiter) -> None:
+    def __init__(
+        self, app: ASGIApp, limiter: RateLimiter, health_limiter: RateLimiter | None = None
+    ) -> None:
         self.app = app
         self.limiter = limiter
+        self.health_limiter = health_limiter if health_limiter is not None else limiter
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not scope.get("path", "").startswith(API_PREFIX):
@@ -243,7 +249,8 @@ class RateLimitMiddleware:
             return
         client = scope.get("client")
         host = client[0] if client else "unknown"
-        wait = self.limiter.take(host)
+        limiter = self.health_limiter if scope.get("path") == HEALTH_PATH else self.limiter
+        wait = limiter.take(host)
         if wait > 0:
             retry_after = str(max(1, math.ceil(wait))).encode("ascii")
             await _send_error(send, 429, [(b"retry-after", retry_after)])

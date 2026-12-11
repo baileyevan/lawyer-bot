@@ -32,7 +32,7 @@ DISCLAIMER_PRIVACY = (
 )
 # The short notices shown on small screens; the full text is one tap away.
 SHORT_REVERSAL = "Court Opinions aren't checked for later reversal."
-SHORT_PRIVACY = "Don't type personal details; nothing is saved."
+SHORT_PRIVACY = "Don't type names or account numbers; nothing is saved."
 FULL_NOTICES_SUMMARY = "Read the full notices"
 COVERED_LABEL = "Covered States"
 OTHER_LABEL = "Other states (federal law only)"
