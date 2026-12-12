@@ -571,8 +571,11 @@ def _read_text(path: Path) -> str | None:
 
 def check_publish_target(path: Path) -> None:
     """Raise now if `publish` would refuse `path` later, so a long run is not wasted: a
-    `FileNotFoundError` when its folder does not exist, `PublishError` for a file without
-    markers or not UTF-8 text. A missing file in an existing folder is fine: it is created."""
+    `FileNotFoundError` when its folder does not exist, `NotADirectoryError` when that
+    folder is a file, `PublishError` for a file without markers or not UTF-8 text. A missing
+    file in an existing folder is fine: it is created."""
+    if path.parent.exists() and not path.parent.is_dir():
+        raise NotADirectoryError(errno.ENOTDIR, f"{path.parent} is not a folder", str(path.parent))
     if not path.parent.is_dir():
         raise FileNotFoundError(
             errno.ENOENT, f"folder {path.parent} does not exist", str(path.parent)
@@ -598,6 +601,9 @@ def publish(path: Path, block: str) -> None:
     try:
         with os.fdopen(fd, "wb") as temp:
             temp.write(new.encode("utf-8"))
+        # mkstemp creates the file 0600; a published doc should be readable like any other
+        # (on Windows this only clears the read-only flag, which is not set).
+        os.chmod(temp_name, 0o644)
         os.replace(temp_name, path)
     finally:
         Path(temp_name).unlink(missing_ok=True)

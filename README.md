@@ -18,8 +18,8 @@ what to do about their legal problem is Legal Advice, which only a lawyer may gi
 So "Is this worth taking to court?" gets an **Issue Assessment** instead of a verdict: the
 elements of the likely claim, the deadlines, the factors that can make it stronger or weaker,
 and a **Referral** to legal aid, the state bar's lawyer referral service or a small claims
-court. The reasoning is in
-[ADR 0001: the bot gives Legal Information, never Legal Advice](docs/adr/0001-legal-information-not-advice.md).
+court. The reasoning is in [ADR 0001: the bot gives Legal Information, never Legal
+Advice](docs/adr/0001-legal-information-not-advice.md).
 
 ## Demo
 
@@ -42,7 +42,7 @@ uv run --extra embed python -m lawyer_bot.web
 ```
 
 Then open <http://127.0.0.1:8000>. The `ingest georgia all` step downloads the Georgia
-Statutes and embeds them locally; it can take several minutes (longer on the CPU), so it has
+Statutes and embeds them locally; it can take several minutes (longer without a GPU), so it has
 not hung.
 
 Ollama is the free default answering model. The Anthropic path is optional and paid: set
@@ -100,7 +100,8 @@ flowchart LR
 
 ## How answers are grounded
 
-Cite or decline ([brief R2](docs/BRIEF.md)): the model writes the substance, but code decides what may be shown.
+Cite or decline ([brief R2](docs/BRIEF.md)): the model writes the substance, but code decides
+what may be shown.
 
 - The model sees only the numbered retrieved pieces (S1..Sn) and must return JSON in which
   every statement names the source id it comes from.
@@ -191,9 +192,10 @@ Full tables (by state, Practice Area and question type, and the Corpus scope):
 A licence has not been chosen yet. Until a `LICENSE` file is added, the code is all rights
 reserved.
 
-The legal data is not part of this repository and none of it is committed ([brief R7](docs/BRIEF.md)): the
-O.C.G.A. text is public domain after *Georgia v. Public.Resource.Org* (2020), and CourtListener
-data comes from Free Law Project. The scripts download and rebuild it locally.
+The legal data is not part of this repository and none of it is committed
+([brief R7](docs/BRIEF.md)): the O.C.G.A. text is public domain after *Georgia v.
+Public.Resource.Org* (2020), and CourtListener data comes from Free Law Project. The scripts
+download and rebuild it locally.
 
 A code licence is not legal advice, and neither is this bot: it gives Legal Information, not
 Legal Advice.

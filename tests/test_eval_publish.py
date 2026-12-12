@@ -4,7 +4,9 @@ All offline: a fake report, fake rows and the fake database harness of test_eval
 """
 
 import json
+import os
 import socket
+import stat
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
@@ -223,6 +225,42 @@ def test_check_publish_target_refuses_a_missing_folder(tmp_path):
         check_publish_target(folder / "results.md")
     assert caught.value.strerror == f"folder {folder} does not exist"
     assert not folder.exists()
+
+
+def test_check_publish_target_refuses_a_parent_that_is_a_file(tmp_path):
+    parent = tmp_path / "a-file"
+    parent.write_bytes(b"x")
+    with pytest.raises(NotADirectoryError) as caught:
+        check_publish_target(parent / "results.md")
+    assert caught.value.strerror == f"{parent} is not a folder"
+    assert parent.read_bytes() == b"x"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes only")
+def test_published_file_is_readable_by_all(tmp_path):
+    path = tmp_path / "results.md"
+    publish(path, "block\n")
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
+
+
+def test_publish_sets_the_temp_file_mode_before_the_replace(tmp_path, monkeypatch):
+    calls = []
+    real_chmod = report_module.os.chmod
+    real_replace = report_module.os.replace
+
+    def chmod_spy(name, mode):
+        calls.append(("chmod", Path(name), mode))
+        real_chmod(name, mode)
+
+    def replace_spy(src, dst):
+        calls.append(("replace", Path(src), None))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(report_module.os, "chmod", chmod_spy)
+    monkeypatch.setattr(report_module.os, "replace", replace_spy)
+    publish(tmp_path / "results.md", "block\n")
+    assert [c[0] for c in calls] == ["chmod", "replace"]
+    assert calls[0][1] == calls[1][1] and calls[0][2] == 0o644
 
 
 def test_check_publish_target_allows_a_missing_file_in_an_existing_folder(tmp_path):
@@ -497,6 +535,17 @@ def test_run_publish_write_error_exits_2(env, fake_db, tmp_path, capsys):
     assert "Traceback" not in err
     assert fake_db["order"] == []  # refused before any database or embedding work
     assert not folder.exists()
+
+
+def test_run_publish_under_a_file_exits_2(env, fake_db, tmp_path, capsys):
+    parent = tmp_path / "a-file"
+    parent.write_bytes(b"x")
+    path = parent / "results.md"
+    assert run(["run", "--state", "GA", "--no-save", "--publish", str(path)]) == 2
+    err = capsys.readouterr().err
+    assert err == f"error: cannot publish to {path}: {parent} is not a folder\n"
+    assert fake_db["order"] == []
+    assert parent.read_bytes() == b"x"
 
 
 def test_run_publish_error_after_the_run_exits_2(env, fake_db, tmp_path, monkeypatch, capsys):

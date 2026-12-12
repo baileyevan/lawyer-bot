@@ -2,7 +2,8 @@
 
 Part of the [Lawyer Bot](../README.md) documentation.
 
-You need [uv](https://docs.astral.sh/uv/) and Docker Desktop. uv installs Python 3.12 for the project, so you do not need it installed yourself.
+You need [uv](https://docs.astral.sh/uv/) and Docker Desktop. uv installs Python 3.12 for the
+project, so you do not need it installed yourself.
 
 ```bash
 # 1. Install uv (Windows), then open a new terminal so it is on PATH

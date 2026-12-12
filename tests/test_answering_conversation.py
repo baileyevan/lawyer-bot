@@ -490,7 +490,28 @@ def test_non_state_first_message_gets_a_friendly_state_question(word):
     assert conv.state is None and STATE_QUESTION in reply.text
     assert "recognize" not in reply.text and "Did you mean" not in reply.text
     assert not reply.text.startswith("Hello")
-    assert "ask it again" in reply.text
+
+
+SHORT_PROMPT = "I need to know your state before I can help. Which state are you in?"
+
+
+@pytest.mark.parametrize("text", ["hi", "ok", "hello", "hello there", "Gorgia"])
+def test_short_first_message_does_not_ask_to_ask_again(text):
+    conv, _, _ = conversation(state=None)
+    reply = conv.send(text)
+    assert conv.state is None
+    assert reply.text.startswith(SHORT_PROMPT)
+    assert "ask it again" not in reply.text
+
+
+@pytest.mark.parametrize("text", [QUESTION, "can I sue", "deposit?", "rent?"])
+def test_question_like_first_message_asks_to_ask_again(text):
+    conv, search, provider = conversation(state=None)
+    reply = conv.send(text)
+    assert conv.state is None
+    assert reply.text == f"{SHORT_PROMPT} If you asked a question, please ask it again after that."
+    assert search.calls == [] and provider.calls == []
+    assert conv.export_state() == ConversationState()  # the question is not stored
 
 
 @pytest.mark.parametrize(
@@ -506,7 +527,7 @@ def test_bare_word_code_before_a_state_adds_an_aside_without_setting_it(word, na
     conv, search, provider = conversation(state=None)
     reply = conv.send(word)
     assert conv.state is None
-    assert reply.text.endswith(f"(If you meant {name}, type {code} or {name}.)")
+    assert reply.text == f"{SHORT_PROMPT} If you meant {name}, type {code} (in capitals) or {name}."
     assert search.calls == [] and provider.calls == []
 
 
@@ -529,6 +550,61 @@ def test_unicode_look_alike_is_not_read_as_a_word_code(text):
     reply = conv.send(text)
     assert conv.state is None
     assert "Did you mean" not in reply.text and "If you meant" not in reply.text
+
+
+@pytest.mark.parametrize(
+    ("text", "name", "code"),
+    [("Gorgia", "Georgia", "GA"), ("georgai", "Georgia", "GA"), ("Calfornia", "California", "CA")],
+)
+def test_near_miss_first_message_hints_without_setting_the_state(text, name, code):
+    conv, search, provider = conversation(state=None)
+    reply = conv.send(text)
+    assert reply.text == f"{SHORT_PROMPT} Did you mean {name}? If so, type {name} or {code}."
+    assert conv.state is None
+    reply = conv.send("yes")
+    assert conv.state is None and "Did you mean" not in reply.text
+    assert search.calls == [] and provider.calls == []
+
+
+def test_near_miss_state_command_hints_without_setting_the_state():
+    conv, _, _ = conversation(state=None)
+    reply = conv.send("/state Gorgia")
+    assert reply.text.startswith(
+        "I don't recognize that as a U.S. state. Did you mean Georgia? If so, type Georgia or GA."
+    )
+    assert conv.state is None
+    conv.send("yes")
+    assert conv.state is None
+
+
+def test_near_miss_state_command_after_a_state_keeps_the_state():
+    conv, _, _ = conversation(state="TX")
+    reply = conv.send("/state Gorgia")
+    assert reply.text == (
+        "I don't recognize that as a U.S. state. Did you mean Georgia? If so, type Georgia or GA."
+    )
+    assert conv.state.code == "TX"
+
+
+def test_word_code_gets_the_word_code_hint_not_a_near_miss_hint():
+    conv, _, _ = conversation(state=None)
+    assert "If so, type" not in conv.send("ok").text
+    assert "If so, type" not in conv.send("/state ok").text
+    assert conv.state is None
+
+
+@pytest.mark.parametrize("state", ["TX", None])
+@pytest.mark.parametrize(("text", "code"), [("/state GA", "GA"), ("/state Georgia", "GA")])
+def test_valid_state_command_still_sets_the_state(text, code, state):
+    conv, _, _ = conversation(state=state)
+    conv.send(text)
+    assert conv.state.code == code
+
+
+def test_valid_first_message_still_sets_the_state():
+    conv, _, _ = conversation(state=None)
+    conv.send("Georgia")
+    assert conv.state.code == "GA"
 
 
 def test_unknown_state_command_before_a_state_keeps_the_unknown_wording():

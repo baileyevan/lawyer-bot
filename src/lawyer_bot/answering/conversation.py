@@ -18,6 +18,7 @@ from lawyer_bot.answering.states import (
     STATE_NAMES,
     Jurisdiction,
     jurisdiction,
+    near_state,
     parse_state,
     word_code_state,
 )
@@ -27,18 +28,20 @@ from lawyer_bot.retrieval.query import MAX_QUERY_CHARS, check_characters
 
 MAX_MESSAGE_CHARS = MAX_QUERY_CHARS
 STATE_QUESTION = "Which state are you in?"
-UNKNOWN_STATE = "I don't recognize that as a U.S. state. " + STATE_QUESTION
+NOT_A_STATE = "I don't recognize that as a U.S. state."
+UNKNOWN_STATE = NOT_A_STATE + " " + STATE_QUESTION
 # Before a state is set, free text that is not a state (a greeting, a question) gets this.
-# The question is not kept, so the user is told to ask it again.
-STATE_FIRST = (
-    "I need to know your state before I can help. "
-    + STATE_QUESTION
-    + " If you asked a question, please ask it again after that."
-)
+STATE_FIRST = "I need to know your state before I can help. " + STATE_QUESTION
+# Added to STATE_FIRST when the text looks like a question (`_looks_like_question`). The
+# question is not kept, so the user is told to ask it again.
+ASK_AGAIN = "If you asked a question, please ask it again after that."
 # "/state ok": a code that is also a common word, typed in lower or title case.
 WORD_CODE_HINT = "Did you mean {state}? Type {code} in capitals or the full state name."
 # A bare "ok" before a state is set: added to STATE_FIRST; the state is not set.
-WORD_CODE_ASIDE = "(If you meant {state}, type {code} or {state}.)"
+WORD_CODE_ASIDE = "If you meant {state}, type {code} (in capitals) or {state}."
+# A near miss of a state name ("Gorgia", `near_state`): added to STATE_FIRST or
+# NOT_A_STATE ("/state Gorgia"). Only a hint: the state is never set from a guess.
+NEAR_STATE_HINT = "Did you mean {state}? If so, type {state} or {code}."
 _COVERED = [STATE_NAMES[code] for code in COVERED_STATES]
 COVERED_STATE_NAMES = ", ".join(_COVERED[:-1]) + " and " + _COVERED[-1]
 COVERED_NOTICE = "{state} it is. Ask a question or describe your situation."
@@ -125,6 +128,12 @@ def error_message(exc: BaseException) -> str:
     return ERROR_TEXTS["other"]
 
 
+def _looks_like_question(text: str) -> bool:
+    """Whether free text is long enough to be a question worth asking again: 3 or more
+    words, or a "?". Bare words and short greetings ("hi", "hello there") are not."""
+    return "?" in text or len(text.split()) >= 3
+
+
 def _replies_text(pending: _PendingIntake, replies: str) -> str:
     asked = "\n".join(f"{n}. {q}" for n, q in enumerate(pending.questions, start=1))
     return f"Questions asked:\n{asked}\n\nAnswers:\n{replies}"
@@ -205,20 +214,24 @@ class Conversation:
 
     def _set_state(self, text: str, *, explicit: bool = False) -> Reply:
         """Set the state from `text`. `explicit` is True for `/state <x>`: only then is a
-        refusal worded as a failed state choice; free text gets `STATE_FIRST`."""
+        refusal worded as a failed state choice; free text gets `STATE_FIRST`. A word code
+        or a near miss only adds a hint: the state is never set from a guess."""
         choice = parse_state(text)
         if choice is None:
             if not text.strip():
                 return Reply(STATE_QUESTION)
             meant = word_code_state(text)
-            if not explicit:
-                if meant is None:
-                    return Reply(STATE_FIRST)
+            if meant is not None:
+                if explicit:
+                    return Reply(WORD_CODE_HINT.format(state=meant.name, code=meant.code))
                 aside = WORD_CODE_ASIDE.format(state=meant.name, code=meant.code)
                 return Reply(f"{STATE_FIRST} {aside}")
-            if meant is not None:
-                return Reply(WORD_CODE_HINT.format(state=meant.name, code=meant.code))
-            return Reply(UNKNOWN_STATE)
+            near = near_state(text)
+            hint = NEAR_STATE_HINT.format(state=near.name, code=near.code) if near else None
+            if explicit:
+                return Reply(f"{NOT_A_STATE} {hint}" if hint else UNKNOWN_STATE)
+            prompt = f"{STATE_FIRST} {ASK_AGAIN}" if _looks_like_question(text) else STATE_FIRST
+            return Reply(f"{prompt} {hint}" if hint else prompt)
         self.state = choice
         self._pending = None  # changing the state cancels Intake (R18)
         notice = COVERED_NOTICE if choice.covered else UNCOVERED_NOTICE
