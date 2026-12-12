@@ -63,7 +63,10 @@ Only the text between the markers is replaced; everything outside them is kept b
 so hand-written notes survive a refresh. A missing file is created with a `# Evaluation
 results` heading and the block. A file that has no markers, or more than one pair, is refused
 before the run starts (`error: <file name> has no generated-results markers`, exit code 2) and
-is not changed. `--publish` works with or without `--no-save` and `--answers`.
+is not changed. A PATH whose folder does not exist is also refused before the run
+(`error: cannot publish to <PATH>: folder <folder> does not exist`, exit code 2); nothing is
+created. The new text is written to a temp file with a random name in the same folder, then
+swapped in, so a failed write leaves the file as it was. `--publish` works with or without `--no-save` and `--answers`.
 
 The published block holds the run date (UTC), the short commit, the question file's name, the
 state filter, k, the embedding model, the answering model (`provider:model`, or "not run in
