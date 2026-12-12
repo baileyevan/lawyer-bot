@@ -44,9 +44,9 @@ uv run python -m lawyer_bot.ingest georgia build      # in-scope sections -> dat
 uv run python -m lawyer_bot.ingest georgia load       # embed and refresh the GA Statutes in the database
 ```
 
-- **Where data goes:** everything is under `DATA_DIR` (default `data/`), which git ignores (brief
-  R7). Downloads are polite: one request per second at most, retries with backoff, and an md5
-  check of every file. A file already downloaded is not fetched again.
+- **Where data goes:** everything is under `DATA_DIR` (default `data/`), which git ignores
+  (brief R7). Downloads are polite: one request per second at most, retries with backoff, and an
+  md5 check of every file. A file already downloaded is not fetched again.
 - **As-of Date:** taken from the release name (`release86.2022.11` gives 2022-11-01) unless
   `--as-of` is given. The newest bulk release is from November 2022, so the Corpus may miss later
   amendments; a newer release is picked up automatically when one appears.

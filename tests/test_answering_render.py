@@ -250,6 +250,7 @@ def _fixed_strings():
         conversation.WORD_CODE_HINT_COMMAND.format(state="Oklahoma", code="OK"),
         conversation.CONFIRM_HINT_COMMAND.format(state="Georgia", code="GA"),
         conversation.STATE_UNCHANGED.format(state="Georgia"),
+        conversation.STATE_CURRENT.format(state="Georgia"),
         conversation.COVERED_NOTICE,
         conversation.UNCOVERED_NOTICE,
         conversation.NEW_CONVERSATION,

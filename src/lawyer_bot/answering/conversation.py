@@ -38,14 +38,15 @@ ASK_AGAIN = "If you asked a question, please ask it again after that."
 # "/state ok": a code that is also a common word, typed in lower or title case.
 WORD_CODE_HINT = "Did you mean {state}? If so, type {state} or {code} (in capitals)."
 # A bare "ok" before a state is set: added to STATE_FIRST; the state is not set.
-WORD_CODE_ASIDE = "If you meant {state}, type {code} (in capitals) or {state}."
+WORD_CODE_ASIDE = "If you meant {state}, type {state} or {code} (in capitals)."
 # A near miss of a state name ("Gorgia", `near_state`): added to STATE_FIRST or
 # NOT_A_STATE ("/state Gorgia"). Only a hint: the state is never set from a guess.
 NEAR_STATE_HINT = "Did you mean {state}? If so, type {state} or {code}."
 # A "yes" right after either hint: the state is still not set from the guess.
 CONFIRM_HINT = "Please type {state} or {code} to confirm."
 # The same three with a state already set: bare text then goes to the answerer, not to
-# `_set_state`, so the next step must be a `/state` command.
+# `_set_state`, so the next step must be a `/state` command. The web chat also uses these
+# before a state is set, because it accepts only commands until then.
 WORD_CODE_HINT_COMMAND = (
     "Did you mean {state}? If so, type /state {state} or /state {code} (in capitals)."
 )
@@ -53,6 +54,8 @@ NEAR_STATE_HINT_COMMAND = "Did you mean {state}? If so, type /state {state} or /
 CONFIRM_HINT_COMMAND = "Please type /state {state} or /state {code} to confirm."
 # A failed "/state <x>" when a state is already set.
 STATE_UNCHANGED = "Your state is still {state}."
+# A bare "/state" when a state is already set.
+STATE_CURRENT = "Your state is still {state}. To change it, type /state and the state name or code."
 _AFFIRMATIVES = frozenset({"yes", "yeah", "yep", "y"})
 _COVERED = [STATE_NAMES[code] for code in COVERED_STATES]
 COVERED_STATE_NAMES = ", ".join(_COVERED[:-1]) + " and " + _COVERED[-1]
@@ -160,8 +163,11 @@ def _replies_text(pending: _PendingIntake, replies: str) -> str:
 class Conversation:
     """An in-memory state machine for one chat."""
 
-    def __init__(self, answerer: Answerer) -> None:
+    def __init__(self, answerer: Answerer, *, state_by_command: bool = False) -> None:
         self._answerer = answerer
+        # True when the caller accepts a state only as a `/state` command (the web chat):
+        # hints then name the command even before a state is set. Set by server code only.
+        self._state_by_command = state_by_command
         self.state: Jurisdiction | None = None
         self._pending: _PendingIntake | None = None
         # The state named by a "Did you mean ...?" hint in the last reply, for one turn
@@ -169,11 +175,13 @@ class Conversation:
         self._hinted: Jurisdiction | None = None
 
     @classmethod
-    def from_state(cls, answerer: Answerer, saved: ConversationState) -> "Conversation":
+    def from_state(
+        cls, answerer: Answerer, saved: ConversationState, *, state_by_command: bool = False
+    ) -> "Conversation":
         """A conversation that continues from `saved`. The saved state is untrusted: the
         Jurisdiction is rebuilt from its code, and a pending situation that fails the
         checks in `_pending_from` is dropped (no Intake pending)."""
-        conversation = cls(answerer)
+        conversation = cls(answerer, state_by_command=state_by_command)
         place = saved.state
         if place is not None and place.code in STATE_NAMES:
             conversation.state = jurisdiction(place.code)
@@ -184,6 +192,12 @@ class Conversation:
         """The state a caller keeps to continue this conversation with `from_state`."""
         pending = self._pending.situation if self._pending is not None else None
         return ConversationState(state=self.state, pending_situation=pending)
+
+    @property
+    def _by_command(self) -> bool:
+        """Whether hints must name the `/state` command (a state is set, or the caller
+        accepts a state only as a command)."""
+        return self.state is not None or self._state_by_command
 
     @property
     def intake_pending(self) -> bool:
@@ -220,7 +234,7 @@ class Conversation:
             return Reply(TOO_LONG)
         if hinted is not None and _is_affirmative(text):
             # Never set the state from a guess: ask the user to type it.
-            confirm = CONFIRM_HINT if self.state is None else CONFIRM_HINT_COMMAND
+            confirm = CONFIRM_HINT_COMMAND if self._by_command else CONFIRM_HINT
             return Reply(confirm.format(state=hinted.name, code=hinted.code))
         command, _, argument = text.partition(" ")
         command = command.lower()
@@ -244,10 +258,13 @@ class Conversation:
         refusal worded as a failed state choice (ending with `STATE_UNCHANGED` when a state
         is already set); free text gets `STATE_FIRST`. A word code or a near miss only adds
         a hint, remembered for one turn so a "yes" gets `CONFIRM_HINT`: the state is never
-        set from a guess. With a state set, the hints name the `/state` command instead."""
+        set from a guess. With a state set (or `state_by_command`), the hints name the
+        `/state` command instead. A bare "/state" with a state set gets `STATE_CURRENT`."""
         choice = parse_state(text)
         if choice is None:
             if not text.strip():
+                if explicit and self.state is not None:
+                    return Reply(STATE_CURRENT.format(state=self.state.name))
                 return Reply(STATE_QUESTION)
             unchanged = (
                 STATE_UNCHANGED.format(state=self.state.name)
@@ -258,14 +275,14 @@ class Conversation:
             if meant is not None:
                 if explicit:
                     self._hinted = meant
-                    word_hint = WORD_CODE_HINT if self.state is None else WORD_CODE_HINT_COMMAND
+                    word_hint = WORD_CODE_HINT_COMMAND if self._by_command else WORD_CODE_HINT
                     hint = word_hint.format(state=meant.name, code=meant.code)
                     return Reply(f"{hint} {unchanged}" if unchanged else hint)
                 aside = WORD_CODE_ASIDE.format(state=meant.name, code=meant.code)
                 return Reply(f"{STATE_FIRST} {aside}")
             near = near_state(text)
             self._hinted = near
-            near_hint = NEAR_STATE_HINT if self.state is None else NEAR_STATE_HINT_COMMAND
+            near_hint = NEAR_STATE_HINT_COMMAND if self._by_command else NEAR_STATE_HINT
             hint = near_hint.format(state=near.name, code=near.code) if near else None
             if explicit:
                 refusal = f"{NOT_A_STATE} {hint}" if hint else NOT_A_STATE
