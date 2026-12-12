@@ -4,7 +4,10 @@ Nothing here prints or saves piece text or answer text: only ids, citations, sta
 ranks and metrics (brief R5, R7).
 """
 
+import errno
 import json
+import os
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -567,8 +570,13 @@ def _read_text(path: Path) -> str | None:
 
 
 def check_publish_target(path: Path) -> None:
-    """Raise `PublishError` now if `publish` would refuse `path` later, so a long run is not
-    wasted. A missing file is fine: it is created."""
+    """Raise now if `publish` would refuse `path` later, so a long run is not wasted: a
+    `FileNotFoundError` when its folder does not exist, `PublishError` for a file without
+    markers or not UTF-8 text. A missing file in an existing folder is fine: it is created."""
+    if not path.parent.is_dir():
+        raise FileNotFoundError(
+            errno.ENOENT, f"folder {path.parent} does not exist", str(path.parent)
+        )
     text = _read_text(path)
     if text is not None:
         _replace_block(text, "", path.name)
@@ -583,10 +591,13 @@ def publish(path: Path, block: str) -> None:
         new = f"{PUBLISHED_HEADING}\n\n{BEGIN_MARKER}\n\n{block}\n{END_MARKER}\n"
     else:
         new = _replace_block(text, block, path.name)
-    # Write a sibling file first, then swap it in, so a failed write never truncates PATH.
-    temp = path.with_name(f".{path.name}.tmp")
+    # Write a sibling temp file with an unpredictable name (created exclusively, in the same
+    # folder so the swap stays atomic), close it, then swap it in: a failed write never
+    # truncates PATH and no existing file is clobbered.
+    fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        temp.write_bytes(new.encode("utf-8"))
-        temp.replace(path)
+        with os.fdopen(fd, "wb") as temp:
+            temp.write(new.encode("utf-8"))
+        os.replace(temp_name, path)
     finally:
-        temp.unlink(missing_ok=True)
+        Path(temp_name).unlink(missing_ok=True)

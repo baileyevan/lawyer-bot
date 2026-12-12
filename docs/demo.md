@@ -40,8 +40,10 @@ tabs, bookmarks bar or extensions showing.
    (the As-of Date) are on screen for a moment.
 3. **Then one of these:**
    - **Intake and Issue Assessment:** "My landlord kept my whole deposit after I moved out."
-     Answer the follow-up questions briefly with made-up details, and show the Issue
-     Assessment (elements, deadlines, what helps or hurts, and the Referral); or
+     The bot asks numbered follow-up questions. Answer all of them in one message, briefly
+     and with made-up details, or press **Skip the follow-up questions** to go straight to
+     the Issue Assessment. Show the Issue Assessment (elements, deadlines, what helps or
+     hurts, and the Referral); or
    - **Out of scope:** "How do I fight a traffic ticket?" The bot declines with a Referral.
 
 Ask for Legal Information only. Do not type questions that ask for a verdict ("Should I sue?",

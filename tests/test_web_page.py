@@ -128,6 +128,19 @@ def test_page_is_a_fixed_shell_so_the_notices_never_scroll_away():
     assert "overflow-y: auto" in log
 
 
+def test_header_and_chat_share_one_gutter():
+    # Milestone 10 AC12: one --gutter variable, 1rem by default and 0.75rem on small screens.
+    assert "--gutter: 1rem;" in css_block(":root")
+    start = STYLE.index("@media (max-width: 600px), (max-height: 500px) {")
+    small = STYLE[start : STYLE.index("\n}\n", start)]
+    assert "--gutter: 0.75rem;" in css_block(":root", small)
+    assert css_block("\n.site-header-inner").strip().endswith("padding: 0 var(--gutter);")
+    assert "padding: 0.75rem var(--gutter) 1rem;" in css_block("\n.chat")
+    assert "padding: 0.5rem var(--gutter) 0.75rem;" in css_block(".chat", small)
+    for block in re.findall(r"\.(?:site-header-inner|chat)\s*\{([^}]*)\}", STYLE):
+        assert "0 0.75rem" not in block and "0 1rem" not in block
+
+
 # --- AC17: the state picker ---
 
 
@@ -441,16 +454,16 @@ def test_header_content_lines_up_with_the_chat_column(tree):
     assert "max-width: 50rem" in inner and "margin: 0 auto" in inner
     chat = css_block("\n.chat")
     assert "max-width: 50rem" in chat and "margin: 0 auto" in chat
-    # Same side padding as .chat (1rem), so the text edges line up; the header keeps its
-    # full-width background and border.
-    assert "padding: 0 1rem" in inner and "padding: 0.75rem 1rem 1rem" in chat
+    # Same side padding as .chat (the shared --gutter), so the text edges line up; the header
+    # keeps its full-width background and border.
+    assert "padding: 0 var(--gutter)" in inner and "padding: 0.75rem var(--gutter) 1rem" in chat
     header = css_block(".site-header")
     assert "background: var(--notice-bg)" in header and "border-bottom" in header
     assert "max-width" not in header
     small = STYLE[STYLE.index("@media (max-width: 600px), (max-height: 500px)") :]
     small = small[: small.index("\n}\n")]
-    assert "padding: 0 0.75rem" in css_block(".site-header-inner", small)
-    assert "padding: 0.5rem 0.75rem 0.75rem" in css_block(".chat", small)
+    assert "--gutter: 0.75rem" in css_block(":root", small)  # both edges move together
+    assert "padding: 0.5rem var(--gutter) 0.75rem" in css_block(".chat", small)
     landscape = STYLE[STYLE.index("@media (max-height: 500px) {") :]
     assert "display: flex" in css_block(".site-header-inner", landscape)
     assert ".site-header {" not in landscape

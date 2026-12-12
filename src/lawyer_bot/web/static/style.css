@@ -39,6 +39,8 @@
   --disabled-bg: #e6e6e6;
   --alert: #7a1c00;
   --alert-bg: #fde8e4;
+  /* Side padding shared by the header and the chat column. */
+  --gutter: 1rem;
 }
 
 *,
@@ -86,7 +88,7 @@ body {
 }
 
 /* The background and border span the full width; the content lines up with the 50rem
- * chat column below (same max-width and the same side padding as .chat). */
+ * chat column below (same max-width and the same --gutter side padding as .chat). */
 .site-header {
   flex: none;
   padding: 0.75rem 0;
@@ -97,7 +99,7 @@ body {
 .site-header-inner {
   max-width: 50rem;
   margin: 0 auto;
-  padding: 0 1rem;
+  padding: 0 var(--gutter);
 }
 
 .site-title {
@@ -136,7 +138,7 @@ body {
   width: 100%;
   max-width: 50rem;
   margin: 0 auto;
-  padding: 0.75rem 1rem 1rem;
+  padding: 0.75rem var(--gutter) 1rem;
   gap: 0.5rem;
 }
 
@@ -362,12 +364,12 @@ textarea:focus-visible,
 /* Phones and short screens: the short notices (full text one tap away), so the header
  * stays under about 30% of the screen height. */
 @media (max-width: 600px), (max-height: 500px) {
-  .site-header {
-    padding: 0.4rem 0;
+  :root {
+    --gutter: 0.75rem;
   }
 
-  .site-header-inner {
-    padding: 0 0.75rem;
+  .site-header {
+    padding: 0.4rem 0;
   }
 
   .site-title {
@@ -390,7 +392,7 @@ textarea:focus-visible,
   }
 
   .chat {
-    padding: 0.5rem 0.75rem 0.75rem;
+    padding: 0.5rem var(--gutter) 0.75rem;
   }
 
   .chat-log {

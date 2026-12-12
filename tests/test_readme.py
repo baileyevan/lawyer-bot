@@ -114,6 +114,48 @@ def test_quick_start_is_one_block_of_the_commands_in_order():
     assert "(docs/ingestion.md)" in text
 
 
+def test_quick_start_explains_the_optional_anthropic_path_and_the_ingest_time():
+    # Milestone 10 AC2, AC3: prose only; the one bash block stays the $0 Ollama path (R6).
+    text = section("Quick start")
+    (block,) = re.findall(r"```bash\n(.*?)```", text, re.DOTALL)
+    assert "ANTHROPIC" not in block.upper()
+    prose = flat(without_code(text))
+    for need in (
+        "LLM_PROVIDER=anthropic",
+        "ANTHROPIC_API_KEY",
+        "`.env`",
+        "optional and paid",
+        "Ollama is the free default",
+        "sent to Anthropic's API",
+        "skip `ollama pull qwen2:7b`",
+        "(docs/setup.md)",
+        "`ingest georgia all`",
+        "several minutes",
+        "not hung",
+    ):
+        assert need in prose, need
+    assert not re.search(r"recommend\w*[^.]*anthropic", prose, re.IGNORECASE)
+
+
+R_ID = re.compile(r"\bR\d+\b")
+
+
+def test_every_r_id_links_the_brief_or_is_explained():
+    # Milestone 10 AC4, AC5: each paragraph or bullet naming an R-ID links the Brief.
+    blocks = re.split(r"\n\s*\n|\n(?=- )", without_code(README.replace("\r\n", "\n")))
+    named = [block for block in blocks if R_ID.search(block)]
+    assert len(named) >= 4
+    for block in named:
+        assert "(docs/BRIEF.md)" in block, block
+    limitation = next(b for b in bullets(section("Limitations")) if "R8-R12" in b)
+    assert "[Brief](docs/BRIEF.md)" in limitation
+    lowered = flat(" ".join(b for b in named if "R8-R12" in b)).lower()
+    for gloss in ("loading and dating the sources and opinions", "federal authorities", "gif"):
+        assert gloss in lowered, gloss
+    documentation = flat(section("Documentation"))
+    assert "R-numbers in this README" in documentation and "requirement IDs" in documentation
+
+
 def test_quick_start_modules_exist_without_loading_torch():
     modules = sorted(
         {m for line in QUICK_START for m in re.findall(r"python -m (lawyer_bot[\w.]*)", line)}
@@ -352,9 +394,18 @@ def test_demo_recipe_covers_the_recording_steps():
         "unedited",
         "docs/demo.gif",
         "![",
+        "one message",
+        "**Skip the follow-up questions**",
     ):
         assert needed in recipe, needed
     assert "Do not type questions that ask for a verdict" in recipe  # ADR 0001
+    # The recipe's tip matches the real button label and the Intake prompt (Milestone 10 AC6).
+    page = (ROOT / "src" / "lawyer_bot" / "web" / "static" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert ">Skip the follow-up questions</button>" in page
+    intake = (ROOT / "src" / "lawyer_bot" / "answering" / "intake.py").read_text(encoding="utf-8")
+    assert "Answer them in one message, or skip the follow-up questions" in intake
 
 
 # --- AC11, AC13: moved docs and links ---

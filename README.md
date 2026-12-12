@@ -41,8 +41,16 @@ ollama pull qwen2:7b
 uv run --extra embed python -m lawyer_bot.web
 ```
 
-Then open <http://127.0.0.1:8000>. Step by step, the answering-model settings and loading
-Opinions are in [docs/setup.md](docs/setup.md) and [docs/ingestion.md](docs/ingestion.md).
+Then open <http://127.0.0.1:8000>. The `ingest georgia all` step downloads the Georgia
+Statutes and embeds them locally; it can take several minutes (longer on the CPU), so it has
+not hung.
+
+Ollama is the free default answering model. The Anthropic path is optional and paid: set
+`LLM_PROVIDER=anthropic` and your own `ANTHROPIC_API_KEY` in `.env` (never commit it), and
+you can skip `ollama pull qwen2:7b`. Your questions are then sent to Anthropic's API.
+
+Step by step, the answering-model settings and loading Opinions are in
+[docs/setup.md](docs/setup.md) and [docs/ingestion.md](docs/ingestion.md).
 
 ## Architecture
 
@@ -92,7 +100,7 @@ flowchart LR
 
 ## How answers are grounded
 
-Cite or decline (brief R2): the model writes the substance, but code decides what may be shown.
+Cite or decline ([brief R2](docs/BRIEF.md)): the model writes the substance, but code decides what may be shown.
 
 - The model sees only the numbered retrieved pieces (S1..Sn) and must return JSON in which
   every statement names the source id it comes from.
@@ -146,19 +154,23 @@ Full tables (by state, Practice Area and question type, and the Corpus scope):
 - The grounding and verdict checks are lexical (word and number matching, phrase lists), not a
   legal reading: an accurate but inapplicable Authority can still be cited.
 - Routing (direct answer, Intake or out of scope) is keyword-based.
-- Overruling detection is a heuristic, not a citator (R4); the Opinion pipeline (ADR 0002) is
-  built but no Opinions are loaded in the current Corpus.
+- Overruling detection is a heuristic, not a citator, and the interface says so
+  ([brief R4](docs/BRIEF.md)); the Opinion pipeline (ADR 0002) is built but no Opinions are
+  loaded in the current Corpus.
 - The eval set is small, some expected Authorities still carry `needs_review`, and the recorded
   answers come from a local 7B model.
 - The web server has no authentication and is for local use only. With `LLM_PROVIDER=anthropic`,
   questions are sent to Anthropic's API.
-- From the brief, R8-R12 (only Georgia Statutes loaded), R19 (no federal Authorities yet) and
-  R27 (demo GIF pending) are only partly delivered.
+- Some requirements in the [Brief](docs/BRIEF.md) are only partly delivered: R8-R12 (loading
+  and dating the sources and Opinions; only Georgia Statutes are loaded), R19 (federal
+  Authorities for uncovered states; none are loaded yet) and R27 (the demo GIF; the
+  recording is pending).
 - This is not a substitute for a lawyer.
 
 ## Documentation
 
-- [Brief](docs/BRIEF.md): what is being built and why (requirements R1-R27).
+- [Brief](docs/BRIEF.md): what is being built and why. The R-numbers in this README (R2,
+  R8-R12 and so on) are the requirement IDs R1-R27 in the Brief.
 - [Glossary](GLOSSARY.md): the terms used in the code and docs.
 - Architecture decisions:
   - [ADR 0001: the bot gives Legal Information, never Legal Advice](docs/adr/0001-legal-information-not-advice.md)
@@ -179,7 +191,7 @@ Full tables (by state, Practice Area and question type, and the Corpus scope):
 A licence has not been chosen yet. Until a `LICENSE` file is added, the code is all rights
 reserved.
 
-The legal data is not part of this repository and none of it is committed (brief R7): the
+The legal data is not part of this repository and none of it is committed ([brief R7](docs/BRIEF.md)): the
 O.C.G.A. text is public domain after *Georgia v. Public.Resource.Org* (2020), and CourtListener
 data comes from Free Law Project. The scripts download and rebuild it locally.
 

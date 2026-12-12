@@ -26,11 +26,13 @@ from lawyer_bot.evaluation import (
     to_published_markdown,
 )
 from lawyer_bot.evaluation import __main__ as cli
+from lawyer_bot.evaluation import report as report_module
 from lawyer_bot.evaluation.corpus import CORPUS_SCOPE_SQL
 from lawyer_bot.evaluation.report import (
     BEGIN_MARKER,
     END_MARKER,
     PUBLISHED_CAVEAT,
+    check_publish_target,
 )
 from lawyer_bot.evaluation.runner import ANSWER_METRICS, Ratio
 
@@ -213,6 +215,92 @@ def test_publish_refuses_a_file_that_is_not_utf8(tmp_path):
     with pytest.raises(PublishError, match="not UTF-8"):
         publish(path, "block\n")
     assert path.read_bytes() == b"\xff\xfe\x00"
+
+
+def test_check_publish_target_refuses_a_missing_folder(tmp_path):
+    folder = tmp_path / "missing-folder"
+    with pytest.raises(FileNotFoundError) as caught:
+        check_publish_target(folder / "results.md")
+    assert caught.value.strerror == f"folder {folder} does not exist"
+    assert not folder.exists()
+
+
+def test_check_publish_target_allows_a_missing_file_in_an_existing_folder(tmp_path):
+    check_publish_target(tmp_path / "new.md")  # no error
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_publish_leaves_a_file_with_the_old_temp_name_alone(tmp_path):
+    path = tmp_path / "results.md"
+    path.write_bytes(marked("# R\n\n", "old", "\n"))
+    old_temp = tmp_path / ".results.md.tmp"
+    old_temp.write_bytes(b"not mine")
+    publish(path, "new block\n")
+    assert old_temp.read_bytes() == b"not mine"
+    assert b"new block" in path.read_bytes()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".results.md.tmp", "results.md"]
+
+
+def test_publish_uses_a_different_temp_name_each_time(tmp_path, monkeypatch):
+    sources = []
+    real_replace = report_module.os.replace
+
+    def spy(src, dst):
+        sources.append(Path(src))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(report_module.os, "replace", spy)
+    path = tmp_path / "results.md"
+    publish(path, "one\n")
+    publish(path, "two\n")
+    assert len(sources) == 2 and sources[0] != sources[1]
+    for source in sources:
+        assert source.parent == tmp_path
+        assert source.name.startswith(".results.md.") and source.name.endswith(".tmp")
+        assert source.name != ".results.md.tmp"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["results.md"]
+
+
+def test_a_failed_replace_keeps_the_file_and_leaves_no_temp_file(tmp_path, monkeypatch):
+    path = tmp_path / "results.md"
+    original = marked("# R\n\n", "old", "\n")
+    path.write_bytes(original)
+
+    def fail(src, dst):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(report_module.os, "replace", fail)
+    with pytest.raises(PermissionError):
+        publish(path, "new block\n")
+    assert path.read_bytes() == original
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["results.md"]
+
+
+def test_a_failed_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    path = tmp_path / "results.md"
+    original = marked("# R\n\n", "old", "\n")
+    path.write_bytes(original)
+    real_fdopen = report_module.os.fdopen
+
+    class FailingFile:
+        def __init__(self, fd, mode):
+            self.file = real_fdopen(fd, mode)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.file.close()
+            return False
+
+        def write(self, data):
+            raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(report_module.os, "fdopen", FailingFile)
+    with pytest.raises(OSError, match="No space left"):
+        publish(path, "new block\n")
+    assert path.read_bytes() == original
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["results.md"]
 
 
 # --- AC18: RunInfo's model fields in results.json and summary.md ---
@@ -401,12 +489,30 @@ def test_run_publish_without_markers_exits_2_before_the_run(
 
 
 def test_run_publish_write_error_exits_2(env, fake_db, tmp_path, capsys):
-    path = tmp_path / "missing-folder" / "results.md"
+    folder = tmp_path / "missing-folder"
+    path = folder / "results.md"
     assert run(["run", "--state", "GA", "--no-save", "--publish", str(path)]) == 2
     err = capsys.readouterr().err
-    assert err.startswith("error: cannot publish to ") and err.count("\n") == 1
+    assert err == f"error: cannot publish to {path}: folder {folder} does not exist\n"
     assert "Traceback" not in err
-    assert not path.exists()
+    assert fake_db["order"] == []  # refused before any database or embedding work
+    assert not folder.exists()
+
+
+def test_run_publish_error_after_the_run_exits_2(env, fake_db, tmp_path, monkeypatch, capsys):
+    path = tmp_path / "eval-results.md"
+    data = marked_file(path)
+
+    def fail(src, dst):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(report_module.os, "replace", fail)
+    assert run(["run", "--state", "GA", "--no-save", "--publish", str(path)]) == 2
+    err = capsys.readouterr().err
+    assert err == f"error: cannot publish to {path}: Access is denied\n"
+    assert fake_db["order"] == ["connect", "index", "scope"]  # the run happened
+    assert path.read_bytes() == data
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["eval-results.md"]
 
 
 def test_run_publish_to_a_folder_exits_2(env, fake_db, tmp_path, capsys):
