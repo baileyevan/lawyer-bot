@@ -41,6 +41,8 @@ BANNER = (
 )
 HELP = (
     "/state <name or code>  change your state (e.g. /state GA)",
+    "                       type HI, OK, ME, IN, OR and OH in capitals",
+    "                       or as the full state name",
     "/skip                  skip the follow-up questions and get the Issue Assessment",
     "/new                   start a new conversation",
     "/quit                  end the chat (Ctrl+C or end of input also work)",

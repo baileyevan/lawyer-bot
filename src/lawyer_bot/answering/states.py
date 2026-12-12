@@ -112,3 +112,17 @@ def parse_state(text: str) -> StateChoice | None:
     if code in _WORD_CODES and len(stripped) == 2 and not stripped.isupper():
         return None
     return jurisdiction(code) if code else None
+
+
+def word_code_state(text: str) -> StateChoice | None:
+    """The state a bare common word stands for ("ok" -> Oklahoma) when `text` is one of
+    `_WORD_CODES` typed in lower or title case, else None. Only plain ASCII letters count,
+    so Unicode look-alikes are not read as codes. `parse_state` still refuses this text."""
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    if stripped.endswith("."):
+        stripped = stripped[:-1]
+    if not stripped.isascii() or stripped.isupper() or stripped.upper() not in _WORD_CODES:
+        return None
+    return jurisdiction(stripped.upper())

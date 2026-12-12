@@ -14,14 +14,31 @@ from lawyer_bot.answering.answerer import ERROR_TEXTS, Answerer, decline
 from lawyer_bot.answering.intake import intake_questions, intake_text
 from lawyer_bot.answering.llm import LlmError
 from lawyer_bot.answering.route import route
-from lawyer_bot.answering.states import STATE_NAMES, Jurisdiction, jurisdiction, parse_state
+from lawyer_bot.answering.states import (
+    STATE_NAMES,
+    Jurisdiction,
+    jurisdiction,
+    parse_state,
+    word_code_state,
+)
 from lawyer_bot.embedding import EmbeddingSetupError
 from lawyer_bot.retrieval import COVERED_STATES, QueryError
 from lawyer_bot.retrieval.query import MAX_QUERY_CHARS, check_characters
 
 MAX_MESSAGE_CHARS = MAX_QUERY_CHARS
 STATE_QUESTION = "Which state are you in?"
-UNKNOWN_STATE = "I don't recognise that as a U.S. state. " + STATE_QUESTION
+UNKNOWN_STATE = "I don't recognize that as a U.S. state. " + STATE_QUESTION
+# Before a state is set, free text that is not a state (a greeting, a question) gets this.
+# The question is not kept, so the user is told to ask it again.
+STATE_FIRST = (
+    "I need to know your state before I can help. "
+    + STATE_QUESTION
+    + " If you asked a question, please ask it again after that."
+)
+# "/state ok": a code that is also a common word, typed in lower or title case.
+WORD_CODE_HINT = "Did you mean {state}? Type {code} in capitals or the full state name."
+# A bare "ok" before a state is set: added to STATE_FIRST; the state is not set.
+WORD_CODE_ASIDE = "(If you meant {state}, type {code} or {state}.)"
 _COVERED = [STATE_NAMES[code] for code in COVERED_STATES]
 COVERED_STATE_NAMES = ", ".join(_COVERED[:-1]) + " and " + _COVERED[-1]
 COVERED_NOTICE = "{state} it is. Ask a question or describe your situation."
@@ -175,7 +192,7 @@ class Conversation:
             self.reset()
             return Reply(NEW_CONVERSATION)
         if command == "/state":
-            return self._set_state(argument)
+            return self._set_state(argument, explicit=True)
         if command.startswith("/") and command not in ("/skip",):
             return Reply(UNKNOWN_COMMAND)
         if self.state is None:
@@ -186,10 +203,22 @@ class Conversation:
             return Reply(EMPTY_MESSAGE)
         return self._message(text, self.state)
 
-    def _set_state(self, text: str) -> Reply:
+    def _set_state(self, text: str, *, explicit: bool = False) -> Reply:
+        """Set the state from `text`. `explicit` is True for `/state <x>`: only then is a
+        refusal worded as a failed state choice; free text gets `STATE_FIRST`."""
         choice = parse_state(text)
         if choice is None:
-            return Reply(UNKNOWN_STATE if text.strip() else STATE_QUESTION)
+            if not text.strip():
+                return Reply(STATE_QUESTION)
+            meant = word_code_state(text)
+            if not explicit:
+                if meant is None:
+                    return Reply(STATE_FIRST)
+                aside = WORD_CODE_ASIDE.format(state=meant.name, code=meant.code)
+                return Reply(f"{STATE_FIRST} {aside}")
+            if meant is not None:
+                return Reply(WORD_CODE_HINT.format(state=meant.name, code=meant.code))
+            return Reply(UNKNOWN_STATE)
         self.state = choice
         self._pending = None  # changing the state cancels Intake (R18)
         notice = COVERED_NOTICE if choice.covered else UNCOVERED_NOTICE

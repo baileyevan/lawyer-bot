@@ -137,6 +137,8 @@ def test_scripted_session(env, fake_db, capsys):
     assert out.index("Legal Information, not Legal Advice") < out.index("Which state are you in?")
     for command in ("/state", "/skip", "/new", "/quit"):
         assert command in out
+    # Milestone 9 Amendment 1 AC16: the case rule for word-codes is in /help.
+    assert "HI, OK, ME, IN, OR and OH" in out and "capitals" in out
     assert f"- The deposit comes back within one month. ({DEPOSIT}," in out
     assert "Law current as of 2022-11-01" in out
     assert "Before I give you an Issue Assessment" in out

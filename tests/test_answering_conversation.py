@@ -81,7 +81,7 @@ def test_state_command_changes_the_state_and_cancels_intake():
 def test_state_command_with_junk_keeps_the_state():
     conv, _, _ = conversation()
     reply = conv.send("/state Narnia")
-    assert conv.state.code == "GA" and "don't recognise" in reply.text
+    assert conv.state.code == "GA" and "don't recognize" in reply.text
 
 
 def test_uncovered_state_is_named_plainly():
@@ -458,7 +458,84 @@ def test_common_words_do_not_change_a_set_state(word):
 def test_lower_case_word_code_in_state_command_is_refused():
     conv, _, _ = conversation()
     reply = conv.send("/state ok")
-    assert conv.state.code == "GA" and "don't recognise" in reply.text
+    assert conv.state.code == "GA" and "don't recognize" not in reply.text
+
+
+# --- Milestone 9 Amendment 1 AC14, AC15: wording ---
+
+
+@pytest.mark.parametrize(
+    ("word", "name", "code"),
+    [
+        ("ok", "Oklahoma", "OK"),
+        ("me", "Maine", "ME"),
+        ("Hi", "Hawaii", "HI"),
+        ("oh.", "Ohio", "OH"),
+    ],
+)
+@pytest.mark.parametrize("state", ["GA", None])
+def test_word_code_in_state_command_names_the_state_and_how_to_type_it(word, name, code, state):
+    conv, search, provider = conversation(state=state)
+    reply = conv.send(f"/state {word}")
+    assert f"Did you mean {name}? Type {code} in capitals or the full state name." in reply.text
+    assert "don't recognize" not in reply.text
+    assert (conv.state.code if conv.state else None) == state
+    assert search.calls == [] and provider.calls == []
+
+
+@pytest.mark.parametrize("word", ["hi", "ok", "me", "hello", "thanks", QUESTION])
+def test_non_state_first_message_gets_a_friendly_state_question(word):
+    conv, _, _ = conversation(state=None)
+    reply = conv.send(word)
+    assert conv.state is None and STATE_QUESTION in reply.text
+    assert "recognize" not in reply.text and "Did you mean" not in reply.text
+    assert not reply.text.startswith("Hello")
+    assert "ask it again" in reply.text
+
+
+@pytest.mark.parametrize(
+    ("word", "name", "code"),
+    [
+        ("ok", "Oklahoma", "OK"),
+        ("Hi", "Hawaii", "HI"),
+        ("me.", "Maine", "ME"),
+        ("or", "Oregon", "OR"),
+    ],
+)
+def test_bare_word_code_before_a_state_adds_an_aside_without_setting_it(word, name, code):
+    conv, search, provider = conversation(state=None)
+    reply = conv.send(word)
+    assert conv.state is None
+    assert reply.text.endswith(f"(If you meant {name}, type {code} or {name}.)")
+    assert search.calls == [] and provider.calls == []
+
+
+@pytest.mark.parametrize("word", ["hello", "thanks", "ga", QUESTION])
+def test_non_word_code_first_message_has_no_aside(word):
+    conv, _, _ = conversation(state=None)
+    reply = conv.send(word)
+    assert "If you meant" not in reply.text
+
+
+def test_bare_word_code_after_a_state_is_set_has_no_aside():
+    conv, _, _ = conversation()
+    reply = conv.send("ok")
+    assert conv.state.code == "GA" and "If you meant" not in reply.text
+
+
+@pytest.mark.parametrize("text", ["/state ın", "ın"])
+def test_unicode_look_alike_is_not_read_as_a_word_code(text):
+    conv, _, _ = conversation(state=None)
+    reply = conv.send(text)
+    assert conv.state is None
+    assert "Did you mean" not in reply.text and "If you meant" not in reply.text
+
+
+def test_unknown_state_command_before_a_state_keeps_the_unknown_wording():
+    conv, _, _ = conversation(state=None)
+    reply = conv.send("/state Narnia")
+    assert conv.state is None and "don't recognize" in reply.text
+    assert STATE_QUESTION in reply.text
 
 
 WAGE = "O.C.G.A. § 34-4-3"
