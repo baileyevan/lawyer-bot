@@ -119,6 +119,12 @@ def test_other_codes_parse_in_any_case(text, code):
         ("  GEORGA. ", "GA"),
         ("Washingtn", "WA"),
         ("washington d", "DC"),
+        ("Gorgia?", "GA"),
+        ("Gorgia.", "GA"),
+        ("Gorgia!", "GA"),
+        ("Gorgia ? ", "GA"),
+        ("Mane", "ME"),
+        ("Indianna", "IN"),
     ],
 )
 def test_near_state_finds_one_close_name(text, code):
@@ -133,11 +139,17 @@ def test_near_state_finds_one_close_name(text, code):
         "ok",
         "ga",
         "Geo",  # fewer than 4 letters
-        "Carolina",
+        "Carolina",  # below the cutoff (about 0.73 against North/South Carolina), not a tie
         "can my landlord keep my deposit",
         "Georgia",  # an exact match is not a near miss
+        "Georgia?",  # an exact match once the "?" is stripped
+        "Maine",
+        "Indiana",
+        "Main",  # ordinary words that are never hinted (_NEAR_IGNORE)
+        "main",
+        "Indian",
+        "indian",
         "GA",
-        "Gorgia?",
         "Gorgia1",
         "Görgia",
         "Gorgia" + " " * 40,
@@ -150,7 +162,7 @@ def test_near_state_returns_none(text):
 
 
 def test_near_state_tie_gives_no_hint(monkeypatch):
-    # With a lower cutoff "Carolina" is equally close to North and South Carolina.
+    # Lowered below its score, "Carolina" is equally close to North and South Carolina.
     monkeypatch.setattr(states, "_NEAR_CUTOFF", 0.7)
     assert near_state("Carolina") is None
     assert near_state("Gorgia").code == "GA"

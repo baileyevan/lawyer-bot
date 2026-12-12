@@ -36,12 +36,24 @@ STATE_FIRST = "I need to know your state before I can help. " + STATE_QUESTION
 # question is not kept, so the user is told to ask it again.
 ASK_AGAIN = "If you asked a question, please ask it again after that."
 # "/state ok": a code that is also a common word, typed in lower or title case.
-WORD_CODE_HINT = "Did you mean {state}? Type {code} in capitals or the full state name."
+WORD_CODE_HINT = "Did you mean {state}? If so, type {state} or {code} (in capitals)."
 # A bare "ok" before a state is set: added to STATE_FIRST; the state is not set.
 WORD_CODE_ASIDE = "If you meant {state}, type {code} (in capitals) or {state}."
 # A near miss of a state name ("Gorgia", `near_state`): added to STATE_FIRST or
 # NOT_A_STATE ("/state Gorgia"). Only a hint: the state is never set from a guess.
 NEAR_STATE_HINT = "Did you mean {state}? If so, type {state} or {code}."
+# A "yes" right after either hint: the state is still not set from the guess.
+CONFIRM_HINT = "Please type {state} or {code} to confirm."
+# The same three with a state already set: bare text then goes to the answerer, not to
+# `_set_state`, so the next step must be a `/state` command.
+WORD_CODE_HINT_COMMAND = (
+    "Did you mean {state}? If so, type /state {state} or /state {code} (in capitals)."
+)
+NEAR_STATE_HINT_COMMAND = "Did you mean {state}? If so, type /state {state} or /state {code}."
+CONFIRM_HINT_COMMAND = "Please type /state {state} or /state {code} to confirm."
+# A failed "/state <x>" when a state is already set.
+STATE_UNCHANGED = "Your state is still {state}."
+_AFFIRMATIVES = frozenset({"yes", "yeah", "yep", "y"})
 _COVERED = [STATE_NAMES[code] for code in COVERED_STATES]
 COVERED_STATE_NAMES = ", ".join(_COVERED[:-1]) + " and " + _COVERED[-1]
 COVERED_NOTICE = "{state} it is. Ask a question or describe your situation."
@@ -134,6 +146,12 @@ def _looks_like_question(text: str) -> bool:
     return "?" in text or len(text.split()) >= 3
 
 
+def _is_affirmative(text: str) -> bool:
+    """Whether a message is a bare "yes" ("yes", "yeah", "yep", "y"; any case, trailing
+    "." or "!" ignored). Longer replies ("yes please") are not."""
+    return text.strip().rstrip(".!").strip().casefold() in _AFFIRMATIVES
+
+
 def _replies_text(pending: _PendingIntake, replies: str) -> str:
     asked = "\n".join(f"{n}. {q}" for n, q in enumerate(pending.questions, start=1))
     return f"Questions asked:\n{asked}\n\nAnswers:\n{replies}"
@@ -146,6 +164,9 @@ class Conversation:
         self._answerer = answerer
         self.state: Jurisdiction | None = None
         self._pending: _PendingIntake | None = None
+        # The state named by a "Did you mean ...?" hint in the last reply, for one turn
+        # only. A state code from the fixed table, never chat text, and never exported.
+        self._hinted: Jurisdiction | None = None
 
     @classmethod
     def from_state(cls, answerer: Answerer, saved: ConversationState) -> "Conversation":
@@ -169,9 +190,10 @@ class Conversation:
         return self._pending is not None
 
     def reset(self) -> None:
-        """Forget everything: the state and any Intake in progress."""
+        """Forget everything: the state, any Intake in progress and any pending hint."""
         self.state = None
         self._pending = None
+        self._hinted = None
 
     def send(self, text: str) -> Reply:
         """Handle one message. Never raises; failures become `error` declines."""
@@ -190,11 +212,16 @@ class Conversation:
         return reply
 
     def _turn(self, text: str) -> Reply:
+        hinted, self._hinted = self._hinted, None  # a hint lasts for one message only
         if not isinstance(text, str):
             return Reply(EMPTY_MESSAGE)
         text = text.strip()
         if len(text) > MAX_MESSAGE_CHARS:
             return Reply(TOO_LONG)
+        if hinted is not None and _is_affirmative(text):
+            # Never set the state from a guess: ask the user to type it.
+            confirm = CONFIRM_HINT if self.state is None else CONFIRM_HINT_COMMAND
+            return Reply(confirm.format(state=hinted.name, code=hinted.code))
         command, _, argument = text.partition(" ")
         command = command.lower()
         if command == "/new":
@@ -214,25 +241,44 @@ class Conversation:
 
     def _set_state(self, text: str, *, explicit: bool = False) -> Reply:
         """Set the state from `text`. `explicit` is True for `/state <x>`: only then is a
-        refusal worded as a failed state choice; free text gets `STATE_FIRST`. A word code
-        or a near miss only adds a hint: the state is never set from a guess."""
+        refusal worded as a failed state choice (ending with `STATE_UNCHANGED` when a state
+        is already set); free text gets `STATE_FIRST`. A word code or a near miss only adds
+        a hint, remembered for one turn so a "yes" gets `CONFIRM_HINT`: the state is never
+        set from a guess. With a state set, the hints name the `/state` command instead."""
         choice = parse_state(text)
         if choice is None:
             if not text.strip():
                 return Reply(STATE_QUESTION)
+            unchanged = (
+                STATE_UNCHANGED.format(state=self.state.name)
+                if explicit and self.state is not None
+                else None
+            )
             meant = word_code_state(text)
             if meant is not None:
                 if explicit:
-                    return Reply(WORD_CODE_HINT.format(state=meant.name, code=meant.code))
+                    self._hinted = meant
+                    word_hint = WORD_CODE_HINT if self.state is None else WORD_CODE_HINT_COMMAND
+                    hint = word_hint.format(state=meant.name, code=meant.code)
+                    return Reply(f"{hint} {unchanged}" if unchanged else hint)
                 aside = WORD_CODE_ASIDE.format(state=meant.name, code=meant.code)
                 return Reply(f"{STATE_FIRST} {aside}")
             near = near_state(text)
-            hint = NEAR_STATE_HINT.format(state=near.name, code=near.code) if near else None
+            self._hinted = near
+            near_hint = NEAR_STATE_HINT if self.state is None else NEAR_STATE_HINT_COMMAND
+            hint = near_hint.format(state=near.name, code=near.code) if near else None
             if explicit:
-                return Reply(f"{NOT_A_STATE} {hint}" if hint else UNKNOWN_STATE)
-            prompt = f"{STATE_FIRST} {ASK_AGAIN}" if _looks_like_question(text) else STATE_FIRST
-            return Reply(f"{prompt} {hint}" if hint else prompt)
+                refusal = f"{NOT_A_STATE} {hint}" if hint else NOT_A_STATE
+                if unchanged:
+                    return Reply(f"{refusal} {unchanged}")
+                return Reply(refusal if hint else UNKNOWN_STATE)
+            if hint:
+                return Reply(f"{hint} {STATE_FIRST}")
+            return Reply(
+                f"{STATE_FIRST} {ASK_AGAIN}" if _looks_like_question(text) else STATE_FIRST
+            )
         self.state = choice
+        self._hinted = None
         self._pending = None  # changing the state cancels Intake (R18)
         notice = COVERED_NOTICE if choice.covered else UNCOVERED_NOTICE
         return Reply(notice.format(state=choice.name))

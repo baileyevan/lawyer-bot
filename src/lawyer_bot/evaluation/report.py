@@ -571,11 +571,13 @@ def _read_text(path: Path) -> str | None:
 
 def check_publish_target(path: Path) -> None:
     """Raise now if `publish` would refuse `path` later, so a long run is not wasted: a
-    `FileNotFoundError` when its folder does not exist, `NotADirectoryError` when that
-    folder is a file, `PublishError` for a file without markers or not UTF-8 text. A missing
+    `NotADirectoryError` naming the nearest existing ancestor of `path` when it is a file
+    (`file.md/sub/out.md` -> "file.md is not a folder"), `FileNotFoundError` when its folder
+    does not exist, `PublishError` for a file without markers or not UTF-8 text. A missing
     file in an existing folder is fine: it is created."""
-    if path.parent.exists() and not path.parent.is_dir():
-        raise NotADirectoryError(errno.ENOTDIR, f"{path.parent} is not a folder", str(path.parent))
+    ancestor = next((p for p in path.parents if p.exists()), None)
+    if ancestor is not None and not ancestor.is_dir():
+        raise NotADirectoryError(errno.ENOTDIR, f"{ancestor} is not a folder", str(ancestor))
     if not path.parent.is_dir():
         raise FileNotFoundError(
             errno.ENOENT, f"folder {path.parent} does not exist", str(path.parent)

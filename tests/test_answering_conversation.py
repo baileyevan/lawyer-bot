@@ -295,10 +295,13 @@ def test_chat_writes_no_files_and_does_not_log():
 def test_history_lives_only_in_instance_attributes():
     conv, _, _ = conversation()
     conv.send(SITUATION)
-    assert set(vars(conv)) == {"_answerer", "state", "_pending"}
+    assert set(vars(conv)) == {"_answerer", "state", "_pending", "_hinted"}
     assert SITUATION in repr(vars(conv)["_pending"])
+    conv.send("/state Gorgia")
+    # The pending hint is a state from the fixed table, never chat text.
+    assert conv._hinted == jurisdiction("GA")
     conv.send("/new")
-    assert conv._pending is None
+    assert conv._pending is None and conv._hinted is None
 
 
 # --- AC30: the evaluation adapter ---
@@ -477,7 +480,8 @@ def test_lower_case_word_code_in_state_command_is_refused():
 def test_word_code_in_state_command_names_the_state_and_how_to_type_it(word, name, code, state):
     conv, search, provider = conversation(state=state)
     reply = conv.send(f"/state {word}")
-    assert f"Did you mean {name}? Type {code} in capitals or the full state name." in reply.text
+    step = f"{name} or {code}" if state is None else f"/state {name} or /state {code}"
+    assert f"Did you mean {name}? If so, type {step} (in capitals)." in reply.text
     assert "don't recognize" not in reply.text
     assert (conv.state.code if conv.state else None) == state
     assert search.calls == [] and provider.calls == []
@@ -495,7 +499,7 @@ def test_non_state_first_message_gets_a_friendly_state_question(word):
 SHORT_PROMPT = "I need to know your state before I can help. Which state are you in?"
 
 
-@pytest.mark.parametrize("text", ["hi", "ok", "hello", "hello there", "Gorgia"])
+@pytest.mark.parametrize("text", ["hi", "ok", "hello", "hello there"])
 def test_short_first_message_does_not_ask_to_ask_again(text):
     conv, _, _ = conversation(state=None)
     reply = conv.send(text)
@@ -559,10 +563,11 @@ def test_unicode_look_alike_is_not_read_as_a_word_code(text):
 def test_near_miss_first_message_hints_without_setting_the_state(text, name, code):
     conv, search, provider = conversation(state=None)
     reply = conv.send(text)
-    assert reply.text == f"{SHORT_PROMPT} Did you mean {name}? If so, type {name} or {code}."
+    assert reply.text == f"Did you mean {name}? If so, type {name} or {code}. {SHORT_PROMPT}"
     assert conv.state is None
     reply = conv.send("yes")
     assert conv.state is None and "Did you mean" not in reply.text
+    assert reply.text == f"Please type {name} or {code} to confirm. {STATE_QUESTION}"
     assert search.calls == [] and provider.calls == []
 
 
@@ -581,15 +586,17 @@ def test_near_miss_state_command_after_a_state_keeps_the_state():
     conv, _, _ = conversation(state="TX")
     reply = conv.send("/state Gorgia")
     assert reply.text == (
-        "I don't recognize that as a U.S. state. Did you mean Georgia? If so, type Georgia or GA."
+        "I don't recognize that as a U.S. state. Did you mean Georgia? If so, type /state Georgia"
+        " or /state GA. Your state is still Texas."
     )
     assert conv.state.code == "TX"
 
 
 def test_word_code_gets_the_word_code_hint_not_a_near_miss_hint():
     conv, _, _ = conversation(state=None)
-    assert "If so, type" not in conv.send("ok").text
-    assert "If so, type" not in conv.send("/state ok").text
+    assert "Did you mean" not in conv.send("ok").text
+    reply = conv.send("/state ok")
+    assert "(in capitals)" in reply.text and "don't recognize" not in reply.text
     assert conv.state is None
 
 
@@ -612,6 +619,131 @@ def test_unknown_state_command_before_a_state_keeps_the_unknown_wording():
     reply = conv.send("/state Narnia")
     assert conv.state is None and "don't recognize" in reply.text
     assert STATE_QUESTION in reply.text
+
+
+# --- Milestone 12: "yes" after a hint, unchanged state, hint first ---
+
+CONFIRM_GA = "Please type Georgia or GA to confirm."
+
+
+@pytest.mark.parametrize("yes", ["yes", "Yeah", "y", "YEP", "yes.", "Yes!"])
+def test_yes_after_a_near_miss_hint_asks_to_type_the_state(yes):
+    conv, search, provider = conversation(state=None)
+    conv.send("Gorgia")
+    reply = conv.send(yes)
+    assert reply.text == f"{CONFIRM_GA} {STATE_QUESTION}"
+    assert conv.state is None
+    assert search.calls == [] and provider.calls == []
+
+
+def test_the_hint_lasts_for_one_message_only():
+    conv, _, _ = conversation(state=None)
+    conv.send("Gorgia")
+    conv.send("yes")
+    reply = conv.send("yes")
+    assert "to confirm" not in reply.text and STATE_QUESTION in reply.text
+    conv.send("Gorgia")
+    conv.send("hello")
+    assert "to confirm" not in conv.send("yes").text
+    assert conv.state is None
+
+
+def test_yes_without_a_hint_is_unchanged():
+    conv, _, _ = conversation(state=None)
+    assert "to confirm" not in conv.send("yes").text
+
+
+@pytest.mark.parametrize("text", ["yes please", "no", "yess"])
+def test_only_a_bare_yes_gets_the_confirm_reply(text):
+    conv, _, _ = conversation(state=None)
+    conv.send("Gorgia")
+    assert "to confirm" not in conv.send(text).text
+
+
+def test_yes_after_a_word_code_hint_asks_to_type_the_state():
+    conv, _, _ = conversation(state=None)
+    conv.send("/state ok")
+    reply = conv.send("yes")
+    assert reply.text.startswith("Please type Oklahoma or OK to confirm.")
+    assert conv.state is None
+
+
+def test_new_clears_the_hint():
+    conv, _, _ = conversation(state=None)
+    conv.send("Gorgia")
+    conv.send("/new")
+    assert "to confirm" not in conv.send("yes").text
+
+
+def test_a_state_change_clears_the_hint():
+    conv, _, _ = conversation(state=None)
+    conv.send("Gorgia")
+    conv.send("Georgia")
+    assert conv.state.code == "GA"
+    assert "to confirm" not in conv.send("yes").text
+
+
+def test_yes_after_a_failed_state_command_with_a_state_does_not_ask_the_answerer():
+    conv, search, provider = conversation()
+    conv.send("/state Calfornia")
+    reply = conv.send("yes")
+    assert reply.text == "Please type /state California or /state CA to confirm."
+    assert conv.state.code == "GA"
+    assert search.calls == [] and provider.calls == []
+
+
+def test_following_the_confirm_step_with_a_state_changes_the_state():
+    conv, search, provider = conversation()
+    conv.send("/state Calfornia")
+    assert "/state California" in conv.send("yes").text
+    conv.send("/state California")
+    assert conv.state.code == "CA"
+    assert search.calls == [] and provider.calls == []
+
+
+def test_yes_after_a_word_code_hint_with_a_state_names_the_command():
+    conv, _, _ = conversation()
+    conv.send("/state ok")
+    assert conv.send("yes").text == "Please type /state Oklahoma or /state OK to confirm."
+    assert conv.state.code == "GA"
+
+
+def test_failed_state_command_with_a_state_says_it_is_unchanged():
+    conv, _, _ = conversation()
+    reply = conv.send("/state Calfornia")
+    assert reply.text == (
+        "I don't recognize that as a U.S. state. Did you mean California? If so, type "
+        "/state California or /state CA. Your state is still Georgia."
+    )
+    assert conv.state.code == "GA" and STATE_QUESTION not in reply.text
+
+
+def test_unknown_state_command_with_a_state_says_it_is_unchanged():
+    conv, _, _ = conversation()
+    reply = conv.send("/state xyzzy")
+    assert reply.text == "I don't recognize that as a U.S. state. Your state is still Georgia."
+    assert conv.state.code == "GA"
+
+
+def test_word_code_state_command_with_a_state_says_it_is_unchanged():
+    conv, _, _ = conversation()
+    reply = conv.send("/state ok")
+    assert reply.text == (
+        "Did you mean Oklahoma? If so, type /state Oklahoma or /state OK (in capitals). "
+        "Your state is still Georgia."
+    )
+    assert conv.state.code == "GA"
+
+
+def test_near_miss_free_text_leads_with_the_hint():
+    conv, _, _ = conversation(state=None)
+    assert conv.send("Gorgia").text.startswith("Did you mean Georgia?")
+    reply = conv.send("Gorgia?")
+    assert reply.text == (
+        "Did you mean Georgia? If so, type Georgia or GA. I need to know your state before I "
+        "can help. Which state are you in?"
+    )
+    assert "ask it again" not in reply.text
 
 
 WAGE = "O.C.G.A. § 34-4-3"
