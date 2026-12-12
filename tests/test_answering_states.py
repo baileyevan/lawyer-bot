@@ -125,6 +125,7 @@ def test_other_codes_parse_in_any_case(text, code):
         ("Gorgia ? ", "GA"),
         ("Mane", "ME"),
         ("Indianna", "IN"),
+        ("In Georgia?", "GA"),  # only a hint: "In Georgia?" never sets the state
     ],
 )
 def test_near_state_finds_one_close_name(text, code):
@@ -149,6 +150,13 @@ def test_near_state_finds_one_close_name(text, code):
         "main",
         "Indian",
         "indian",
+        "Mains",
+        "mains",
+        "Indians",
+        "Virgin",
+        "virgin",
+        "Virgins",
+        "Virginia",  # an exact match is not hinted
         "GA",
         "Gorgia1",
         "Görgia",

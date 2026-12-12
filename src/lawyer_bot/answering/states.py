@@ -137,8 +137,8 @@ _NEAR_KEYS: dict[str, str] = {
 _NEAR_CUTOFF = 0.8
 _NEAR_TEXT = re.compile(r"[A-Za-z .]+")
 # Ordinary words close to a state name that are never hinted ("Main" -> Maine,
-# "Indian" -> Indiana), keyed.
-_NEAR_IGNORE = frozenset({"main", "indian"})
+# "Indians" -> Indiana, "Virgin" -> Virginia), keyed. Explicit words, no plural rule.
+_NEAR_IGNORE = frozenset({"main", "mains", "indian", "indians", "virgin", "virgins"})
 
 
 def near_state(text: str) -> StateChoice | None:

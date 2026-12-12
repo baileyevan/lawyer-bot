@@ -26,6 +26,7 @@ from lawyer_bot.answering.conversation import (
     COVERED_NOTICE,
     EMPTY_MESSAGE,
     NOTHING_TO_SKIP,
+    STATE_CURRENT,
     STATE_QUESTION,
     UNCOVERED_NOTICE,
 )
@@ -468,3 +469,33 @@ def test_error_decline_keeps_the_pending_situation():
     assert data["reply"]["answer"]["decline_reason"] == "error"
     assert data["pending_situation"] == SITUATION and data["intake_pending"] is True
     assert "Please try again in a few minutes." in data["reply"]["text"]
+
+
+# --- Milestone 13: no-state hints name the /state command ---
+
+
+def test_without_a_state_near_miss_hint_names_the_state_command():
+    web = make_web()
+    data = web.chat("/state Gorgia").json()
+    text = data["reply"]["text"]
+    assert "Did you mean Georgia? If so, type /state Georgia or /state GA." in text
+    assert STATE_QUESTION in text and data["state"] is None
+
+
+def test_without_a_state_word_code_hint_names_the_state_command():
+    web = make_web()
+    data = web.chat("/state ok").json()
+    assert "/state OK (in capitals)" in data["reply"]["text"] and data["state"] is None
+
+
+def test_without_a_state_bare_near_miss_still_gets_the_choose_notice():
+    web = make_web()
+    data = web.chat("Gorgia").json()
+    assert data["reply"]["text"] == CHOOSE_STATE_TEXT and data["state"] is None
+
+
+def test_bare_state_command_with_a_state_names_the_current_state():
+    web = make_web()
+    data = web.chat("/state", state="GA", pending_situation=SITUATION).json()
+    assert data["reply"]["text"] == STATE_CURRENT.format(state="Georgia")
+    assert data["state"]["code"] == "GA" and data["pending_situation"] == SITUATION

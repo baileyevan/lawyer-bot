@@ -295,7 +295,8 @@ def test_chat_writes_no_files_and_does_not_log():
 def test_history_lives_only_in_instance_attributes():
     conv, _, _ = conversation()
     conv.send(SITUATION)
-    assert set(vars(conv)) == {"_answerer", "state", "_pending", "_hinted"}
+    assert set(vars(conv)) == {"_answerer", "_state_by_command", "state", "_pending", "_hinted"}
+    assert conv._state_by_command is False  # a flag set by the caller, never chat text
     assert SITUATION in repr(vars(conv)["_pending"])
     conv.send("/state Gorgia")
     # The pending hint is a state from the fixed table, never chat text.
@@ -531,7 +532,7 @@ def test_bare_word_code_before_a_state_adds_an_aside_without_setting_it(word, na
     conv, search, provider = conversation(state=None)
     reply = conv.send(word)
     assert conv.state is None
-    assert reply.text == f"{SHORT_PROMPT} If you meant {name}, type {code} (in capitals) or {name}."
+    assert reply.text == f"{SHORT_PROMPT} If you meant {name}, type {name} or {code} (in capitals)."
     assert search.calls == [] and provider.calls == []
 
 
@@ -744,6 +745,121 @@ def test_near_miss_free_text_leads_with_the_hint():
         "can help. Which state are you in?"
     )
     assert "ask it again" not in reply.text
+
+
+# --- Milestone 13: Milestone 12 follow-ups ---
+
+STATE_CURRENT_GA = (
+    "Your state is still Georgia. To change it, type /state and the state name or code."
+)
+
+
+@pytest.mark.parametrize("command", ["/state", "/state   ", "/STATE"])
+def test_bare_state_command_with_a_state_names_the_current_state(command):
+    conv, search, provider = conversation(direct_reply(point("The landlord has one month.", "S1")))
+    reply = conv.send(command)
+    assert reply.text == STATE_CURRENT_GA
+    assert STATE_QUESTION not in reply.text
+    assert conv.state.code == "GA"
+    assert search.calls == [] and provider.calls == []
+    # No "waiting for a state" mode and no hint: the next text goes to the answerer.
+    conv.send(QUESTION)
+    assert search.calls[0][0] == QUESTION
+    assert "to confirm" not in conv.send("yes").text
+
+
+def test_bare_state_command_keeps_a_pending_intake():
+    conv, search, provider = conversation(ASSESSMENT)
+    conv.send(SITUATION)
+    assert conv.send("/state").text == STATE_CURRENT_GA
+    assert conv.intake_pending and search.calls == [] and provider.calls == []
+    reply = conv.send("Last month. I have the lease.")
+    assert reply.answer.kind == "issue_assessment"
+    assert search.calls[0][0] == SITUATION
+
+
+def test_bare_state_command_without_a_state_asks_for_it():
+    conv, _, _ = conversation(state=None)
+    assert conv.send("/state").text == STATE_QUESTION
+    assert conv.state is None
+
+
+def test_in_georgia_free_text_hints_without_setting_the_state():
+    conv, search, provider = conversation(state=None)
+    reply = conv.send("In Georgia?")
+    assert reply.text.startswith("Did you mean Georgia?")
+    assert conv.state is None
+    assert search.calls == [] and provider.calls == []
+
+
+def _intake_with_state():
+    conv, search, provider = conversation(ASSESSMENT)
+    conv.send(SITUATION)
+    assert conv.intake_pending
+    return conv, search, provider
+
+
+def test_yes_right_after_a_state_hint_with_an_intake_is_the_confirm_step():
+    conv, search, provider = _intake_with_state()
+    conv.send("/state Calfornia")
+    reply = conv.send("yes")
+    assert reply.text == "Please type /state California or /state CA to confirm."
+    assert search.calls == [] and provider.calls == []
+    assert conv.intake_pending and conv.state.code == "GA"
+
+
+def test_second_yes_after_the_confirm_step_goes_to_the_intake():
+    conv, search, provider = _intake_with_state()
+    conv.send("/state Calfornia")
+    conv.send("yes")
+    reply = conv.send("yes")
+    assert reply.answer.kind == "issue_assessment"
+    assert search.calls[0][0] == SITUATION
+    assert not conv.intake_pending
+
+
+def test_yes_without_a_hint_with_an_intake_goes_to_the_intake():
+    conv, search, _ = _intake_with_state()
+    reply = conv.send("yes")
+    assert reply.answer.kind == "issue_assessment"
+    assert search.calls[0][0] == SITUATION
+
+
+def test_yes_after_another_message_following_a_hint_goes_to_the_intake():
+    conv, search, provider = _intake_with_state()
+    conv.send("/state Calfornia")
+    conv.send("/state")  # any other message ends the hint
+    assert conv.intake_pending and provider.calls == []
+    reply = conv.send("yes")
+    assert reply.answer.kind == "issue_assessment"
+    assert search.calls[0][0] == SITUATION
+
+
+def _by_command():
+    answerer, _, _ = make_answerer()
+    return Conversation(answerer, state_by_command=True)
+
+
+def test_state_by_command_hints_name_the_command_before_a_state():
+    conv = _by_command()
+    reply = conv.send("/state Gorgia")
+    assert "Did you mean Georgia? If so, type /state Georgia or /state GA." in reply.text
+    assert STATE_QUESTION in reply.text and conv.state is None
+    reply = conv.send("/state ok")
+    assert "type /state Oklahoma or /state OK (in capitals)." in reply.text
+    assert conv.send("yes").text.startswith("Please type /state Oklahoma or /state OK")
+    assert conv.state is None
+
+
+def test_from_state_passes_state_by_command():
+    answerer, _, _ = make_answerer()
+    conv = Conversation.from_state(answerer, ConversationState(), state_by_command=True)
+    assert "type /state Georgia or /state GA." in conv.send("/state Gorgia").text
+
+
+def test_terminal_chat_hints_stay_bare_before_a_state():
+    conv, _, _ = conversation(state=None)
+    assert "type Georgia or GA." in conv.send("/state Gorgia").text
 
 
 WAGE = "O.C.G.A. § 34-4-3"

@@ -64,7 +64,9 @@ def _turn(services: Services, body: ChatRequest) -> dict[str, Any]:
             return notice_response(CHOOSE_STATE_TEXT)
     place = jurisdiction(body.state) if body.state is not None else None
     saved = ConversationState(state=place, pending_situation=body.pending_situation)
-    conversation = Conversation.from_state(Answerer(services.search_fn, services.provider), saved)
+    conversation = Conversation.from_state(
+        Answerer(services.search_fn, services.provider), saved, state_by_command=True
+    )
     reply = conversation.send(body.message)
     return chat_response(reply, conversation.export_state())
 
