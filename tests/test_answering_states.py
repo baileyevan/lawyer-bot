@@ -2,8 +2,8 @@
 
 import pytest
 
-from lawyer_bot.answering import parse_state
-from lawyer_bot.answering.states import STATE_NAMES
+from lawyer_bot.answering import parse_state, states
+from lawyer_bot.answering.states import STATE_NAMES, near_state
 
 # Codes that are also common English words: they count only in upper case (Milestone 9).
 WORD_CODES = ("HI", "OK", "ME", "IN", "OR", "OH")
@@ -108,3 +108,49 @@ def test_word_code_states_parse_by_name_in_any_case(text, code):
 )
 def test_other_codes_parse_in_any_case(text, code):
     assert parse_state(text).code == code
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ("Gorgia", "GA"),
+        ("georgai", "GA"),
+        ("Calfornia", "CA"),
+        ("  GEORGA. ", "GA"),
+        ("Washingtn", "WA"),
+        ("washington d", "DC"),
+    ],
+)
+def test_near_state_finds_one_close_name(text, code):
+    choice = near_state(text)
+    assert choice is not None and choice.code == code
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "hi",
+        "ok",
+        "ga",
+        "Geo",  # fewer than 4 letters
+        "Carolina",
+        "can my landlord keep my deposit",
+        "Georgia",  # an exact match is not a near miss
+        "GA",
+        "Gorgia?",
+        "Gorgia1",
+        "Görgia",
+        "Gorgia" + " " * 40,
+        "",
+        None,
+    ],
+)
+def test_near_state_returns_none(text):
+    assert near_state(text) is None
+
+
+def test_near_state_tie_gives_no_hint(monkeypatch):
+    # With a lower cutoff "Carolina" is equally close to North and South Carolina.
+    monkeypatch.setattr(states, "_NEAR_CUTOFF", 0.7)
+    assert near_state("Carolina") is None
+    assert near_state("Gorgia").code == "GA"

@@ -5,7 +5,8 @@ Part of the [Lawyer Bot](../README.md) documentation.
 ## Ingesting Georgia Statutes
 
 The Corpus gets Georgia Statutes (O.C.G.A.) for the four Practice Areas from the
-[Public.Resource.Org bulk release on the Internet Archive](https://archive.org/details/gov.ga.ocga.2018)
+[Public.Resource.Org bulk release on the Internet
+Archive](https://archive.org/details/gov.ga.ocga.2018)
 (item `gov.ga.ocga.2018`). The O.C.G.A. is public domain after *Georgia v. Public.Resource.Org*
 (2020), and the item is marked CC public domain. Each release folder (for example
 `release86.2022.11`) holds one `.odt` file per title.
@@ -14,7 +15,8 @@ The Corpus gets Georgia Statutes (O.C.G.A.) for the four Practice Areas from the
 
 Embeddings are computed locally on the GPU with [`BAAI/bge-m3`](https://huggingface.co/BAAI/bge-m3)
 (1024 dimensions, MIT licence), at no API cost (brief R17). Its dependencies (CUDA 12.6 `torch`
-and `sentence-transformers`, several GB) are in an optional extra, so the default install stays light:
+and `sentence-transformers`, several GB) are in an optional extra, so the default install stays
+light:
 
 ```bash
 uv sync --extra embed
@@ -42,15 +44,16 @@ uv run python -m lawyer_bot.ingest georgia build      # in-scope sections -> dat
 uv run python -m lawyer_bot.ingest georgia load       # embed and refresh the GA Statutes in the database
 ```
 
-- **Where data goes:** everything is under `DATA_DIR` (default `data/`), which git ignores (brief R7).
+- **Where data goes:** everything is under `DATA_DIR` (default `data/`), which git ignores
+  (brief R7).
   Downloads are polite: one request per second at most, retries with backoff, and an md5 check of
   every file. A file already downloaded is not fetched again.
 - **As-of Date:** taken from the release name (`release86.2022.11` gives 2022-11-01) unless
   `--as-of` is given. The newest bulk release is from November 2022, so the Corpus may miss later
   amendments; a newer release is picked up automatically when one appears.
 - **Scope:** only sections listed in
-  [`src/lawyer_bot/ingest/georgia_scope.toml`](../src/lawyer_bot/ingest/georgia_scope.toml) are kept,
-  each tagged with its Practice Areas. Edit that file to widen or narrow the Corpus.
+  [`src/lawyer_bot/ingest/georgia_scope.toml`](../src/lawyer_bot/ingest/georgia_scope.toml) are
+  kept, each tagged with its Practice Areas. Edit that file to widen or narrow the Corpus.
 - **One piece per section:** each section becomes one Authority with its citation
   (`O.C.G.A. § 44-7-34`), hierarchy and history, and one piece holding the statutory text only
   (annotations are left out). A refresh replaces the GA Statutes as one snapshot: sections missing
@@ -58,7 +61,8 @@ uv run python -m lawyer_bot.ingest georgia load       # embed and refresh the GA
 
 ## Ingesting Opinions
 
-Opinions come from the quarterly [CourtListener bulk data](https://www.courtlistener.com/help/api/bulk-data/)
+Opinions come from the quarterly
+[CourtListener bulk data](https://www.courtlistener.com/help/api/bulk-data/)
 of Free Law Project, on a public S3 bucket (`com-courtlistener-storage`, prefix `bulk-data/`).
 No account or API token is needed. Court Opinions are public domain (government edicts), and Free
 Law Project describes its bulk files as free of known copyright restrictions; you may want to
@@ -101,7 +105,8 @@ uv run python -m lawyer_bot.ingest opinions load      # embed and refresh the Op
   Georgia Statute citations are recognised so far (`O.C.G.A. §`, `OCGA §`, `Ga. Code Ann. §`), so
   California and Texas Opinions enter by rule (b) until their Statutes are loaded. Each Opinion
   records the rule and rank that selected it in `metadata.selected_by`. Courts, caps and keywords
-  are in [`src/lawyer_bot/ingest/opinion_selection.toml`](../src/lawyer_bot/ingest/opinion_selection.toml);
+  are in
+  [`src/lawyer_bot/ingest/opinion_selection.toml`](../src/lawyer_bot/ingest/opinion_selection.toml);
   edit it and rerun `build` and `load`.
 - **Pieces (R11):** only the controlling Opinion (combined, unanimous, lead or plurality) is kept;
   dissents, concurrences, headnotes, syllabi and summaries are left out. Its paragraphs are grouped
@@ -117,5 +122,5 @@ uv run python -m lawyer_bot.ingest opinions load      # embed and refresh the Op
   `authority.overruled_evidence`. This heuristic misses overrulings by Opinions outside the Corpus
   or newer than the snapshot, implicit overrulings, abrogation by statute, mentions without a
   citation link and unusual wording, and it can misfire on odd sentences. Only the nearest
-  linked citation before a passive verb is marked, so in "*X* and *Y* are overruled" *X* is missed. It is not a citator, so
-  the answer disclaimer (brief R4) remains the user's safeguard.
+  linked citation before a passive verb is marked, so in "*X* and *Y* are overruled" *X* is
+  missed. It is not a citator, so the answer disclaimer (brief R4) remains the user's safeguard.
