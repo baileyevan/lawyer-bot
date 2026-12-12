@@ -2,9 +2,9 @@
 
 A local RAG chatbot that explains everyday U.S. law (personal injury, landlord and tenant, debt collection, employment) as **legal information, never legal advice**. Every legal point cites an Authority from the Corpus, with a source link and an As-of Date. When nothing in the Corpus supports an answer, the bot declines and gives a Referral. It is a portfolio project that runs at near $0 on a local machine; a hosted showcase may come later.
 
-The requirements (R1–R27) are in `docs/BRIEF.md`, the terms are in `GLOSSARY.md`, and the decisions are in `docs/adr/`. Milestones 1–8 are merged. The Corpus holds only 485 Georgia statutes; California, Texas, federal law and court opinions are not loaded.
+The requirements (R1–R27) are in `docs/BRIEF.md`, the terms are in `GLOSSARY.md`, and the decisions are in `docs/adr/`. Milestones 1–11 are merged. The Corpus holds only 485 Georgia statutes; California, Texas, federal law and court opinions are not loaded.
 
-**Current goal: Milestone 9, the Milestone 6 bug fixes.** "$5.15 an hour" wrongly drops a wage point, and "hi", "ok" and "me" are read as state codes. Other queued work is listed in `.factory/AWAY-LOG.md` under "Factory runs ready to start later".
+**Current goal: Milestone 12, the Milestone 11 follow-ups.** Smaller fixes to the state prompts ("yes" after a "Did you mean ...?" hint, a failed `/state`, near-miss hints), a doc line and the `evaluation run --publish` folder error. Other queued work is listed in `.factory/AWAY-LOG.md` under "Factory runs ready to start later".
 
 ## Stack
 - Python 3.12 with uv and hatchling. There is no ORM and no LLM SDK: both LLM providers are called with httpx.

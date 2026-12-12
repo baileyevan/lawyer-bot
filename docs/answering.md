@@ -17,7 +17,7 @@ the state (type HI, OK, ME, IN, OR and OH in capitals or as the full state name,
 `/help` lists the commands and `/quit` (or Ctrl+C) ends the chat. Nothing is saved or logged
 (R5): the conversation exists only while the program runs. Don't type names, account numbers or
 other personal details. A misspelt state name ("Gorgia") gets a "Did you mean Georgia?" hint, but
-the state is set only when you type a name or code exactly.
+the state is set only when you type a name or code exactly; a "yes" asks you to type it.
 
 - **Direct answers (R21):** a question about what the law says ("What is Georgia's deadline to
   return a security deposit?") is answered straight away.

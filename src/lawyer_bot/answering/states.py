@@ -136,19 +136,28 @@ _NEAR_KEYS: dict[str, str] = {
 }
 _NEAR_CUTOFF = 0.8
 _NEAR_TEXT = re.compile(r"[A-Za-z .]+")
+# Ordinary words close to a state name that are never hinted ("Main" -> Maine,
+# "Indian" -> Indiana), keyed.
+_NEAR_IGNORE = frozenset({"main", "indian"})
 
 
 def near_state(text: str) -> StateChoice | None:
     """The one state whose full name (or a DC alias) closely matches `text`, for a "did
-    you mean" hint ("Gorgia" -> Georgia), else None. Only a guess: callers must never set
-    the state from it. None for an exact match (`parse_state`), fewer than 4 letters, text
-    with anything but ASCII letters, spaces and periods, more than 40 characters, or when
-    two states match equally well ("Carolina")."""
-    if not isinstance(text, str) or len(text) > 40 or not _NEAR_TEXT.fullmatch(text.strip()):
+    you mean" hint ("Gorgia" -> Georgia), else None. Trailing "?", "." and "!" are ignored
+    ("Gorgia?"). Only a guess: callers must never set the state from it. None for an exact
+    match (`parse_state`), an ordinary word in `_NEAR_IGNORE`, fewer than 4 letters, text
+    with anything but ASCII letters, spaces and periods, more than 40 characters, no name
+    at or above `_NEAR_CUTOFF` ("Carolina"), or two states that match equally well."""
+    if not isinstance(text, str) or len(text) > 40:
+        return None
+    text = text.strip().rstrip("?.!").strip()
+    if not _NEAR_TEXT.fullmatch(text):
         return None
     if sum(ch.isalpha() for ch in text) < 4 or parse_state(text) is not None:
         return None
     key = _key(text)
+    if key in _NEAR_IGNORE:
+        return None
     best: dict[str, float] = {}
     for name, code in _NEAR_KEYS.items():
         score = difflib.SequenceMatcher(None, key, name).ratio()

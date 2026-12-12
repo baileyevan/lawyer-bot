@@ -236,6 +236,22 @@ def test_check_publish_target_refuses_a_parent_that_is_a_file(tmp_path):
     assert parent.read_bytes() == b"x"
 
 
+def test_check_publish_target_names_a_grandparent_that_is_a_file(tmp_path):
+    a_file = tmp_path / "file.md"
+    a_file.write_bytes(b"x")
+    with pytest.raises(NotADirectoryError) as caught:
+        check_publish_target(a_file / "sub" / "out.md")
+    assert caught.value.strerror == f"{a_file} is not a folder"
+    assert a_file.read_bytes() == b"x"
+
+
+def test_check_publish_target_missing_folders_under_a_folder_do_not_exist(tmp_path):
+    folder = tmp_path / "missing" / "deeper"
+    with pytest.raises(FileNotFoundError) as caught:
+        check_publish_target(folder / "out.md")
+    assert caught.value.strerror == f"folder {folder} does not exist"
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file modes only")
 def test_published_file_is_readable_by_all(tmp_path):
     path = tmp_path / "results.md"
@@ -546,6 +562,17 @@ def test_run_publish_under_a_file_exits_2(env, fake_db, tmp_path, capsys):
     assert err == f"error: cannot publish to {path}: {parent} is not a folder\n"
     assert fake_db["order"] == []
     assert parent.read_bytes() == b"x"
+
+
+def test_run_publish_under_a_grandparent_file_exits_2(env, fake_db, tmp_path, capsys):
+    a_file = tmp_path / "file.md"
+    a_file.write_bytes(b"x")
+    path = a_file / "sub" / "out.md"
+    assert run(["run", "--state", "GA", "--no-save", "--publish", str(path)]) == 2
+    err = capsys.readouterr().err
+    assert err == f"error: cannot publish to {path}: {a_file} is not a folder\n"
+    assert fake_db["order"] == []
+    assert a_file.read_bytes() == b"x"
 
 
 def test_run_publish_error_after_the_run_exits_2(env, fake_db, tmp_path, monkeypatch, capsys):
