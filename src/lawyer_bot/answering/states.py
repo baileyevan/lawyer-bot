@@ -62,6 +62,10 @@ STATE_NAMES: dict[str, str] = {
 # Other names people type for DC.
 _ALIASES = {"washington dc": "DC", "washington d c": "DC", "d c": "DC"}
 
+# Codes that are also common English words ("hi", "ok", "me", "in", "or", "oh"). Typed as
+# a code, they count only in upper case, so a greeting is not read as a state choice.
+_WORD_CODES = frozenset({"HI", "OK", "ME", "IN", "OR", "OH"})
+
 
 @dataclass(frozen=True)
 class Jurisdiction:
@@ -95,7 +99,8 @@ def jurisdiction(code: str) -> Jurisdiction:
 
 def parse_state(text: str) -> StateChoice | None:
     """The state named by `text` (two-letter code or full name, any case, surrounding
-    spaces and a trailing period ignored), or None."""
+    spaces and a trailing period ignored), or None. A code that is also a common word
+    (`_WORD_CODES`) counts only in upper case: "OK" is Oklahoma, "ok" is None."""
     if not isinstance(text, str) or len(text) > 40:
         return None
     stripped = text.strip()
@@ -104,4 +109,20 @@ def parse_state(text: str) -> StateChoice | None:
     if "." in stripped and _key(stripped) not in _ALIASES:
         return None
     code = _BY_KEY.get(_key(stripped))
+    if code in _WORD_CODES and len(stripped) == 2 and not stripped.isupper():
+        return None
     return jurisdiction(code) if code else None
+
+
+def word_code_state(text: str) -> StateChoice | None:
+    """The state a bare common word stands for ("ok" -> Oklahoma) when `text` is one of
+    `_WORD_CODES` typed in lower or title case, else None. Only plain ASCII letters count,
+    so Unicode look-alikes are not read as codes. `parse_state` still refuses this text."""
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    if stripped.endswith("."):
+        stripped = stripped[:-1]
+    if not stripped.isascii() or stripped.isupper() or stripped.upper() not in _WORD_CODES:
+        return None
+    return jurisdiction(stripped.upper())

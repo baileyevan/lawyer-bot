@@ -12,8 +12,9 @@ uv run --extra embed python -m lawyer_bot.chat
 ```
 
 It asks which state you are in, then takes questions. Commands: `/state <name or code>` changes
-the state, `/skip` skips the follow-up questions, `/new` starts over, `/help` lists the commands
-and `/quit` (or Ctrl+C) ends the chat. Nothing is saved or logged (R5): the conversation exists
+the state (type HI, OK, ME, IN, OR and OH in capitals or as the full state name, since "ok" or
+"hi" is read as a word, not a state), `/skip` skips the follow-up questions, `/new` starts over,
+`/help` lists the commands and `/quit` (or Ctrl+C) ends the chat. Nothing is saved or logged (R5): the conversation exists
 only while the program runs. Don't type names, account numbers or other personal details.
 
 - **Direct answers (R21):** a question about what the law says ("What is Georgia's deadline to

@@ -1,4 +1,5 @@
-"""Milestone 7 AC30: the link and markup filter on model text (NFKC, broader patterns)."""
+"""Milestone 7 AC30: the link and markup filter on model text (NFKC, broader patterns).
+Milestone 9 AC9, AC11: the wage point is kept and the checks are not loosened."""
 
 import pytest
 
@@ -9,8 +10,9 @@ from fixtures.answering import (
     direct_reply,
     make_answerer,
     point,
+    result,
 )
-from lawyer_bot.answering.validate import has_link_or_markup
+from lawyer_bot.answering.validate import ParsedReply, check_points, has_link_or_markup
 
 QUESTION = "How long does a landlord in Georgia have to return a security deposit?"
 
@@ -84,3 +86,38 @@ def test_points_with_disguised_links_are_dropped(extra):
     assert answer.dropped_points == 1
     assert "evil" not in answer.text
     assert [c.source_url for c in answer.citations] == [DEPOSIT_URL]
+
+
+# --- Milestone 9 AC9, AC11: the "$5.15 an hour" wage point ---
+
+WAGE = "O.C.G.A. § 34-4-3"
+WAGE_TEXT = (
+    "Every employer shall pay to each of his employees wages at a rate of not less than $5.15 "
+    "per hour for employment in this state."
+)
+WAGE_RESULTS = [result(1, WAGE, text=WAGE_TEXT, title="Minimum wage")]
+
+
+def _checked(text):
+    parsed = ParsedReply(insufficient=False, lists={"points": [point(text, "S1")]})
+    return check_points(parsed, WAGE_RESULTS)
+
+
+def test_wage_point_with_a_rate_is_kept():
+    checked = _checked("The minimum wage is $5.15 an hour.")
+    assert checked.dropped == 0
+    assert [p.text for p in checked.lists["points"]] == ["The minimum wage is $5.15 an hour."]
+    assert checked.lists["points"][0].sources == (0,)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The minimum wage is $7.25 an hour.",
+        "You must be paid within an hour.",
+        "The employer has 1 hour to pay.",
+    ],
+)
+def test_unsupported_money_or_durations_are_dropped(text):
+    checked = _checked(text)
+    assert checked.dropped == 1 and checked.lists["points"] == []
