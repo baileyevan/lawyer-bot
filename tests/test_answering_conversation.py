@@ -12,9 +12,11 @@ from fixtures.answering import (
     FakeProvider,
     FakeSearchFn,
     assessment_reply,
+    direct_reply,
     make_answerer,
     point,
 )
+from fixtures.answering import result as search_result
 from lawyer_bot.answering import (
     Answerer,
     Conversation,
@@ -424,3 +426,57 @@ def test_conversation_state_holds_only_the_state_and_the_pending_situation():
     from dataclasses import fields
 
     assert [f.name for f in fields(ConversationState)] == ["state", "pending_situation"]
+
+
+# --- Milestone 9: common words are not state codes; the wage point is kept ---
+
+
+@pytest.mark.parametrize("word", ["hi", "ok", "me", "Hi", "Ok", "Me", "ok."])
+def test_common_words_do_not_set_the_state(word):
+    conv, search, provider = conversation(state=None)
+    reply = conv.send(word)
+    assert conv.state is None
+    assert STATE_QUESTION in reply.text
+    assert search.calls == [] and provider.calls == []
+
+
+@pytest.mark.parametrize(("then", "code"), [("Hawaii", "HI"), ("/state OK", "OK"), ("ME", "ME")])
+def test_a_real_state_after_a_common_word_sets_it(then, code):
+    conv, _, _ = conversation(state=None)
+    conv.send("hi")
+    conv.send(then)
+    assert conv.state.code == code
+
+
+@pytest.mark.parametrize("word", ["ok", "me"])
+def test_common_words_do_not_change_a_set_state(word):
+    conv, _, _ = conversation()
+    conv.send(word)
+    assert conv.state.code == "GA"
+
+
+def test_lower_case_word_code_in_state_command_is_refused():
+    conv, _, _ = conversation()
+    reply = conv.send("/state ok")
+    assert conv.state.code == "GA" and "don't recognise" in reply.text
+
+
+WAGE = "O.C.G.A. § 34-4-3"
+WAGE_URL = "https://archive.org/details/gov.ga.ocga.2022/34-4-3"
+WAGE_TEXT = (
+    "Every employer shall pay to each of his employees wages at a rate of not less than $5.15 "
+    "per hour for employment in this state."
+)
+WAGE_POINT = "The minimum wage is $5.15 an hour."
+
+
+def test_wage_question_keeps_the_wage_point_end_to_end():
+    results = [search_result(1, WAGE, source_url=WAGE_URL, text=WAGE_TEXT, title="Minimum wage")]
+    conv, search, _ = conversation(direct_reply(point(WAGE_POINT, "S1")), results=results)
+    reply = conv.send("What is the minimum wage in Georgia? Is it $5.15 an hour?")
+    assert not reply.declined and reply.answer.kind == "direct"
+    assert reply.answer.dropped_points == 0
+    assert WAGE_POINT in reply.text
+    assert [(c.citation, c.source_url) for c in reply.answer.citations] == [(WAGE, WAGE_URL)]
+    assert f"{WAGE}, {WAGE_URL}" in reply.text
+    assert len(search.calls) == 1

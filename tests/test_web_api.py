@@ -30,6 +30,7 @@ from lawyer_bot.answering.conversation import (
     UNCOVERED_NOTICE,
 )
 from lawyer_bot.answering.intake import INTAKE_INTRO, INTAKE_QUESTIONS
+from lawyer_bot.answering.states import STATE_NAMES
 from lawyer_bot.retrieval import core
 from lawyer_bot.web import create_app
 from lawyer_bot.web.app import CHOOSE_STATE_TEXT
@@ -362,6 +363,14 @@ def test_unknown_state_command():
     web = make_web()
     data = web.chat("/state Narnia").json()
     assert data["state"] is None and STATE_QUESTION in data["reply"]["text"]
+
+
+@pytest.mark.parametrize("code", sorted(STATE_NAMES))
+def test_picker_state_command_works_for_every_code(code):
+    # Milestone 9 AC7: the picker sends upper-case codes, including HI, OK and ME.
+    web = make_web()
+    data = web.chat(f"/state {code}").json()
+    assert data["state"]["code"] == code and data["state"]["name"] == STATE_NAMES[code]
 
 
 # --- AC15: empty, error and edge cases ---
